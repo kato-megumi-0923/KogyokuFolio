@@ -1,0 +1,2758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小玉云笈 · 交互视觉原型</title>
+  <style>
+    :root {
+      /* 完全复用 小玉工具箱 internal/app/ui_tokens.go 浅色主题 */
+      --canvas: #f7f7f9;
+      --sidebar: #ececef;
+      --paper: #ffffff;
+      --surface: #f0f0f3;
+      --hover: #e6e6eb;
+      --ink: #1d1d1f;
+      --muted: #595960;
+      --line: #e0e0e5;
+
+      --accent: #bd354b;
+      --accent-fill: #ae2e43;
+      --accent-soft: #fbeaf0;
+      --sakura: #f27b8e;
+
+      --warn: #a5661b;
+      --warn-soft: #fdf3e3;
+      --success: #1d8a56;
+      --success-soft: #e6f5ec;
+      --info: #2d6ab3;
+      --info-soft: #eaf2fb;
+      --danger: #cf3737;
+      --danger-soft: #fdecec;
+      --gold: #8a5c12;
+      --gold-soft: #faf0d7;
+
+      /* Liquid Glass */
+      --glass-bg: rgba(250, 251, 255, 0.80);
+      --glass-border: rgba(255, 255, 255, 0.78);
+      --glass-shadow: 0 18px 44px rgba(29, 29, 31, 0.14), 0 1px 0 rgba(255, 255, 255, 0.85) inset;
+      --win-shadow: 0 24px 64px rgba(29, 29, 31, 0.18), 0 0 0 1px rgba(29, 29, 31, 0.06);
+
+      /* 模拟桌面背景 */
+      --desk-bg:
+        radial-gradient(780px 520px at 14% 20%, rgba(242, 123, 142, 0.20), transparent 68%),
+        radial-gradient(720px 520px at 86% 24%, rgba(125, 153, 245, 0.18), transparent 70%),
+        radial-gradient(640px 460px at 54% 86%, rgba(251, 234, 240, 0.55), transparent 72%),
+        linear-gradient(135deg, #f3edf3 0%, #eef0f6 52%, #f6eff2 100%);
+      --taskbar-bg: rgba(246, 246, 250, 0.82);
+      --taskbar-border: rgba(255, 255, 255, 0.72);
+    }
+
+    body[data-theme="dark"] {
+      --canvas: #19191e;
+      --sidebar: #141418;
+      --paper: #222229;
+      --surface: #2a2a33;
+      --hover: #32323d;
+      --ink: #f3f3f6;
+      --muted: #a1a1ad;
+      --line: #32323d;
+
+      --accent: #f27b8e;
+      --accent-fill: #ae2e43;
+      --accent-soft: #3b242d;
+      --sakura: #f27b8e;
+
+      --warn: #e9a853;
+      --warn-soft: rgba(233, 168, 83, 0.16);
+      --success: #4cc38a;
+      --success-soft: rgba(76, 195, 138, 0.16);
+      --info: #6aa7f5;
+      --info-soft: rgba(106, 167, 245, 0.16);
+      --danger: #f06a6a;
+      --danger-soft: rgba(240, 106, 106, 0.16);
+      --gold: #eab95c;
+      --gold-soft: rgba(234, 185, 92, 0.16);
+
+      --glass-bg: rgba(30, 29, 36, 0.82);
+      --glass-border: rgba(255, 255, 255, 0.12);
+      --glass-shadow: 0 22px 52px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.08) inset;
+      --win-shadow: 0 28px 72px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+      --desk-bg:
+        radial-gradient(760px 520px at 16% 18%, rgba(189, 53, 75, 0.22), transparent 68%),
+        radial-gradient(720px 500px at 84% 26%, rgba(99, 120, 223, 0.18), transparent 70%),
+        linear-gradient(135deg, #111116 0%, #17161e 55%, #19141a 100%);
+      --taskbar-bg: rgba(24, 24, 30, 0.86);
+      --taskbar-border: rgba(255, 255, 255, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--desk-bg);
+      user-select: none;
+      transition: background 0.25s ease, color 0.2s ease;
+    }
+
+    /* 桌面演示辅助条（左下角轻量提示） */
+    .demo-guide {
+      position: fixed;
+      left: 18px;
+      bottom: 62px;
+      z-index: 5;
+      max-width: 310px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      font-size: 12px;
+      line-height: 1.58;
+      color: var(--muted);
+    }
+
+    .demo-guide strong { color: var(--ink); }
+    .demo-guide .guide-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 5px;
+      font-size: 12.5px;
+    }
+    .demo-guide button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 0 2px;
+    }
+
+    /* ==================== 1. 顶部贴边细条 & 滑出抽屉 ==================== */
+    .top-dock-zone {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .top-dock-zone.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(-16px);
+      pointer-events: none;
+    }
+
+    /* 贴边细条本条（增加一点隐形热区，鼠标滑到顶边更容易触发） */
+    .dock-handle-wrap {
+      pointer-events: auto;
+      padding: 0 26px 10px;
+      cursor: grab;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .dock-handle-wrap:active { cursor: grabbing; }
+
+    .dock-bar {
+      width: 128px;
+      height: 6px;
+      border-radius: 0 0 999px 999px;
+      background: linear-gradient(90deg, rgba(242, 123, 142, 0.72), rgba(189, 53, 75, 0.88), rgba(242, 123, 142, 0.72));
+      box-shadow: 0 3px 12px rgba(189, 53, 75, 0.32);
+      transition: width 0.2s ease, height 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      position: relative;
+    }
+
+    .dock-bar.urgent {
+      background: linear-gradient(90deg, #e0485e, #bd354b, #f27b8e);
+      animation: dockPulse 2.2s infinite ease-in-out;
+    }
+
+    @keyframes dockPulse {
+      0%, 100% { box-shadow: 0 2px 10px rgba(189, 53, 75, 0.32); }
+      50% { box-shadow: 0 4px 18px rgba(189, 53, 75, 0.72); }
+    }
+
+    .dock-handle-wrap:hover .dock-bar,
+    .top-dock-zone.open .dock-bar {
+      width: 152px;
+      height: 7px;
+    }
+
+    .dock-mini-label {
+      margin-top: 3px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      pointer-events: none;
+    }
+
+    .dock-handle-wrap:hover .dock-mini-label {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .top-dock-zone.open .dock-mini-label {
+      opacity: 0;
+    }
+
+    /* 滑出液态玻璃抽屉 */
+    .dock-drawer {
+      pointer-events: none;
+      width: 372px;
+      margin-top: -4px;
+      border-radius: 18px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      overflow: hidden;
+      opacity: 0;
+      transform: translateY(-14px) scale(0.97);
+      transform-origin: top center;
+      transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .top-dock-zone.open .dock-drawer {
+      pointer-events: auto;
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--line);
+      cursor: grab;
+    }
+    .drawer-head:active {
+      cursor: grabbing;
+    }
+
+    .drawer-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .drawer-count {
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .drawer-tabs {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+
+    .drawer-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+
+    .drawer-tab:hover {
+      color: var(--ink);
+    }
+
+    .drawer-tab.active {
+      background: var(--paper);
+      color: var(--accent);
+      box-shadow: 0 2px 6px rgba(29, 29, 31, 0.08);
+    }
+
+    .drawer-tab-num {
+      font-size: 10.5px;
+      opacity: 0.85;
+    }
+
+    .drawer-item.is-done .drawer-item-title {
+      text-decoration: line-through;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .drawer-list {
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .drawer-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      transition: transform 0.18s ease, opacity 0.18s ease, border-color 0.15s;
+    }
+
+    .drawer-item:hover {
+      border-color: rgba(189, 53, 75, 0.32);
+    }
+
+    .drawer-item.completing {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+
+    .drawer-item-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .drawer-item-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .drawer-item-meta {
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .drawer-snooze {
+      opacity: 0;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      cursor: pointer;
+      transition: opacity 0.15s, background 0.15s, color 0.15s;
+    }
+
+    .drawer-item:hover .drawer-snooze {
+      opacity: 1;
+    }
+    .drawer-snooze:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .drawer-footer {
+      padding: 9px 10px 11px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      gap: 7px;
+    }
+
+    .drawer-input {
+      flex: 1;
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    .drawer-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    /* ==================== 2. 完整主窗口 ==================== */
+    .main-window-wrap {
+      position: fixed;
+      inset: 0 0 46px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .main-window {
+      pointer-events: auto;
+      width: min(880px, 95vw);
+      height: min(610px, calc(100vh - 96px));
+      border-radius: 16px;
+      background: var(--sidebar);
+      box-shadow: var(--win-shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: opacity 0.25s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: bottom right;
+    }
+
+    .main-window.minimized-to-tray {
+      opacity: 0;
+      transform: translate(220px, 210px) scale(0.18);
+      pointer-events: none;
+    }
+
+    /* 与左侧栏无缝融合的顶栏（同款小玉工具箱一体 L 型壳体） */
+    .win-titlebar {
+      height: 46px;
+      background: transparent;
+      padding: 0 12px 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent-fill), var(--sakura));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      box-shadow: 0 4px 10px rgba(189, 53, 75, 0.26);
+    }
+
+    .brand-name {
+      font-size: 14.5px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .win-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill-btn {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .pill-btn:hover {
+      background: var(--hover);
+    }
+
+    .pill-btn.rose {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .pill-btn.rose:hover {
+      filter: brightness(0.97);
+    }
+
+    .win-close {
+      width: 30px;
+      height: 28px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 15px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .win-close:hover {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    /* 主窗口布局：一体 L 型浅灰壳体 + 右侧整块圆角内容白纸 */
+    .win-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 174px 1fr;
+      min-height: 0;
+    }
+
+    .win-sidebar {
+      background: transparent;
+      padding: 6px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .nav-divider {
+      height: 1px;
+      background: var(--line);
+      margin: 10px 8px;
+    }
+
+    .nav-item {
+      position: relative;
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+      text-align: left;
+      margin-bottom: 2px;
+    }
+
+    .nav-item:hover {
+      background: var(--hover);
+      color: var(--ink);
+    }
+
+    .nav-item.active {
+      background: var(--paper);
+      color: var(--accent);
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(29, 29, 31, 0.06);
+    }
+
+    .nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--accent);
+    }
+
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .proj-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .nav-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .nav-item.active .nav-badge {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    /* 右侧浮在第一层浅灰底板上的独立大卡片（四边圆角 + 右下留边，1:1 对齐小玉工具箱） */
+    .win-main {
+      background: var(--paper);
+      border-radius: 14px;
+      margin: 0 10px 10px 0;
+      border: 1px solid var(--line);
+      box-shadow: 0 4px 16px rgba(29, 29, 31, 0.05);
+      padding: 18px 22px 18px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      gap: 14px;
+    }
+
+    .main-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .main-header h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .main-header-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* 速记录入条 */
+    .composer {
+      background: var(--canvas);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .composer-top {
+      display: flex;
+      gap: 8px;
+    }
+
+    .composer-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+      padding: 4px 2px;
+    }
+
+    .composer-input::placeholder {
+      color: var(--muted);
+    }
+
+    .btn-add {
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent-fill), var(--sakura));
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+      font-family: inherit;
+      padding: 7px 15px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(189, 53, 75, 0.24);
+      transition: filter 0.15s, transform 0.08s;
+    }
+
+    .btn-add:hover { filter: brightness(1.05); }
+    .btn-add:active { transform: translateY(1px); }
+
+    .composer-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px dashed var(--line);
+    }
+
+    .mini-select {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: inherit;
+      outline: none;
+      cursor: pointer;
+    }
+
+    /* 轻量搜索与类型筛选条 */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .search-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--canvas);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 5px 10px;
+    }
+
+    .search-box input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .type-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .type-pill {
+      border: 1px solid var(--line);
+      background: var(--canvas);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+
+    .type-pill:hover { color: var(--ink); background: var(--hover); }
+    .type-pill.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    /* 任务卡片列表（与上方录入框右边缘像素级对齐） */
+    .task-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 0;
+      scrollbar-width: none;
+    }
+
+    .task-list::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
+
+    /* 主界面底部翻页条 */
+    .pagination-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .pager-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .pager-btn {
+      border: 1px solid var(--line);
+      background: var(--canvas);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+
+    .pager-btn:hover:not(:disabled) { background: var(--hover); }
+    .pager-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+    }
+    .pager-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* 顶部抽屉极简翻页条 */
+    .drawer-pager {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 6px 10px 8px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      border-top: 1px dashed var(--line);
+    }
+
+    .drawer-pager.show { display: flex; }
+
+    .drawer-pager button {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 999px;
+      width: 24px;
+      height: 22px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .drawer-pager button:hover:not(:disabled) {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .drawer-pager button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .task-card {
+      background: var(--canvas);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 13px;
+      transition: border-color 0.15s, background 0.15s, transform 0.18s ease, opacity 0.18s ease;
+    }
+
+    .task-card:hover {
+      border-color: rgba(189, 53, 75, 0.34);
+    }
+
+    .task-card.completing {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+
+    .task-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    /* 圆形勾选框 */
+    .check-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid var(--line);
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+      margin-top: 1px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: transparent;
+      transition: all 0.16s ease;
+    }
+
+    .check-btn:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .check-btn.checked {
+      border-color: var(--success);
+      background: var(--success);
+      color: #fff;
+    }
+
+    .task-content {
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+    }
+
+    .task-title {
+      font-size: 13.8px;
+      font-weight: 700;
+      line-height: 1.4;
+      color: var(--ink);
+    }
+
+    .task-card.is-done .task-title {
+      text-decoration: line-through;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .task-tags {
+      margin-top: 5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .tag-feat { background: var(--info-soft); color: var(--info); }
+    .tag-bug { background: var(--danger-soft); color: var(--danger); }
+    .tag-opt { background: var(--gold-soft); color: var(--gold); }
+    .tag-proj { background: var(--surface); color: var(--muted); }
+    .tag-time { background: var(--accent-soft); color: var(--accent); }
+    .tag-time.urgent { background: var(--danger-soft); color: var(--danger); }
+    .tag-time.done { background: var(--success-soft); color: var(--success); }
+
+    .task-note-box {
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px dashed var(--line);
+      display: none;
+    }
+
+    .task-card.expanded .task-note-box {
+      display: block;
+    }
+
+    .task-note-input {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: var(--canvas);
+      color: var(--ink);
+      border-radius: 9px;
+      padding: 7px 9px;
+      font-size: 12px;
+      line-height: 1.5;
+      font-family: inherit;
+      resize: vertical;
+      min-height: 54px;
+      outline: none;
+    }
+
+    .task-note-input:focus {
+      border-color: var(--accent);
+    }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 40px 20px;
+      text-align: center;
+    }
+
+    /* ==================== 3. 到点提醒卡片 ==================== */
+    .reminder-stack {
+      position: fixed;
+      right: 18px;
+      bottom: 60px;
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .reminder-card {
+      pointer-events: auto;
+      width: 344px;
+      border-radius: 18px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      padding: 14px 15px 13px 18px;
+      position: relative;
+      overflow: hidden;
+      animation: toastIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .reminder-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 12px;
+      bottom: 12px;
+      width: 4px;
+      border-radius: 0 4px 4px 0;
+      background: linear-gradient(180deg, var(--accent), var(--sakura));
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateX(30px) scale(0.96); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+
+    .rem-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }
+
+    .rem-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 5px;
+      line-height: 1.4;
+    }
+
+    .rem-meta {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 11px;
+    }
+
+    .rem-actions {
+      display: flex;
+      gap: 7px;
+    }
+
+    .rem-btn {
+      flex: 1;
+      border: none;
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+
+    .rem-btn.primary {
+      background: linear-gradient(135deg, var(--accent-fill), var(--sakura));
+      color: #fff;
+    }
+
+    .rem-btn.soft {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .rem-btn.ghost {
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    /* ==================== 4. 模拟 Windows 底部任务栏与托盘 ==================== */
+    .win-taskbar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 46px;
+      background: var(--taskbar-bg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid var(--taskbar-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      z-index: 60;
+    }
+
+    .tb-center {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .tb-app-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 9px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .tb-tray {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .tray-icon-btn {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .tray-icon-btn:hover {
+      background: var(--hover);
+      border-color: var(--line);
+    }
+
+    .tray-badge-dot {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 1.5px solid var(--paper);
+    }
+
+    .tb-clock {
+      font-size: 11.5px;
+      line-height: 1.25;
+      text-align: right;
+      color: var(--ink);
+      font-weight: 600;
+      padding-left: 4px;
+    }
+
+    /* 托盘右键菜单 */
+    .tray-menu {
+      position: fixed;
+      right: 68px;
+      bottom: 54px;
+      width: 186px;
+      padding: 6px;
+      border-radius: 14px;
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      z-index: 90;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .tray-menu.open {
+      display: flex;
+    }
+
+    .tray-menu button {
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tray-menu button:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .tray-menu hr {
+      border: none;
+      border-top: 1px solid var(--line);
+      margin: 4px 6px;
+    }
+
+    /* 设置页（对齐小玉工具箱分组卡片风格） */
+    .settings-view {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 2px 0 8px;
+      scrollbar-width: none;
+    }
+    .settings-view::-webkit-scrollbar { width: 0; height: 0; }
+
+    .settings-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .settings-group-head {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 0 2px;
+    }
+
+    .settings-group-head h3 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .settings-group-head span {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .settings-card {
+      background: var(--canvas);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 16px;
+    }
+
+    .settings-row + .settings-row {
+      border-top: 1px solid var(--line);
+    }
+
+    .settings-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .settings-label-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .settings-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .settings-status {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    .settings-status.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .settings-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+
+    .settings-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 42px;
+      height: 24px;
+      border-radius: 999px;
+      border: none;
+      background: #cfd0d8;
+      cursor: pointer;
+      transition: background 0.18s ease;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    [data-theme="dark"] .toggle-switch {
+      background: #3c3c48;
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .toggle-switch.on {
+      background: var(--accent);
+    }
+
+    .toggle-switch.on::after {
+      transform: translateX(18px);
+    }
+
+    .seg-control {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--ink);
+    }
+
+    .seg-btn.active {
+      background: var(--paper);
+      color: var(--ink);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+  </style>
+</head>
+<body data-theme="light">
+  <!-- 1. 顶部贴边小横条 + 悬停液态玻璃抽屉 -->
+  <div class="top-dock-zone hidden" id="topDock">
+    <div class="dock-handle-wrap" id="dockHandle" title="悬停展开近期需求 · 按住可左右拖动位置">
+      <div class="dock-bar" id="dockBar"></div>
+      <div class="dock-mini-label" id="dockLabel">小玉云笈 · 4 项待办</div>
+    </div>
+
+    <div class="dock-drawer" id="dockDrawer">
+      <div class="drawer-head">
+        <div class="drawer-title">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+          <span>小玉云笈</span>
+        </div>
+        <div class="drawer-tabs" role="tablist">
+          <button class="drawer-tab active" id="drawerTabTodo" data-dtab="todo" type="button">待办 <span class="drawer-tab-num" id="drawerTodoCnt">0</span></button>
+          <button class="drawer-tab" id="drawerTabDone" data-dtab="done" type="button">已完成 <span class="drawer-tab-num" id="drawerDoneCnt">0</span></button>
+        </div>
+      </div>
+
+      <div class="drawer-list" id="drawerList"></div>
+
+      <div class="drawer-pager" id="drawerPager">
+        <button id="drawerPrevBtn" type="button" title="上一页">‹</button>
+        <span id="drawerPageInfo">1 / 1</span>
+        <button id="drawerNextBtn" type="button" title="下一页">›</button>
+      </div>
+
+      <div class="drawer-footer" id="drawerFooter">
+        <input class="drawer-input" id="drawerQuickInput" type="text" placeholder="+ 速记一条需求，回车保存..." />
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 完整主窗口（启动默认展示） -->
+  <div class="main-window-wrap">
+    <section class="main-window" id="mainWindow">
+      <header class="win-titlebar">
+        <div class="brand-lockup">
+          <div class="brand-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+              <path d="M9 8h6" />
+              <path d="M9 12h4" />
+            </svg>
+          </div>
+          <span class="brand-name">小玉云笈</span>
+        </div>
+
+        <div class="win-controls">
+          <button class="pill-btn rose" id="btnTestRemind" type="button">🔔 模拟到点提醒</button>
+          <button class="pill-btn" id="btnToggleTheme" type="button">🌙 深色</button>
+          <button class="win-close" id="btnCloseToTray" type="button" title="收起至右下角托盘并唤出顶部小横条">✕</button>
+        </div>
+      </header>
+
+      <div class="win-body">
+        <!-- 左侧无缝导航栏（同款小玉工具箱风格） -->
+        <aside class="win-sidebar">
+          <div>
+            <button class="nav-item active" data-view="todo">
+              <span class="nav-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+                <span>全部待办</span>
+              </span>
+              <span class="nav-badge" id="cntTodo">0</span>
+            </button>
+            <button class="nav-item" data-view="urgent">
+              <span class="nav-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                <span>即将到期</span>
+              </span>
+              <span class="nav-badge" id="cntUrgent">0</span>
+            </button>
+            <button class="nav-item" data-view="done">
+              <span class="nav-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                <span>已完成</span>
+              </span>
+              <span class="nav-badge" id="cntDone">0</span>
+            </button>
+
+            <div class="nav-divider"></div>
+
+            <button class="nav-item" data-proj="小玉工具箱">
+              <span class="nav-left"><span class="proj-dot" style="background:#bd354b;"></span><span>小玉工具箱</span></span>
+              <span class="nav-badge" id="cntProjBox">0</span>
+            </button>
+            <button class="nav-item" data-proj="小玉云笈">
+              <span class="nav-left"><span class="proj-dot" style="background:#2d6ab3;"></span><span>小玉云笈</span></span>
+              <span class="nav-badge" id="cntProjFolio">0</span>
+            </button>
+            <button class="nav-item" data-proj="日常杂项">
+              <span class="nav-left"><span class="proj-dot" style="background:#a5661b;"></span><span>日常杂项</span></span>
+              <span class="nav-badge" id="cntProjMisc">0</span>
+            </button>
+          </div>
+
+          <div>
+            <button class="nav-item" id="navSettingsDemo" data-view="settings" type="button" title="外观、顶部抽屉、提醒与数据设置">
+              <span class="nav-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>设置</span>
+              </span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- 右侧主工作区 -->
+        <main class="win-main">
+          <div class="main-header">
+            <div>
+              <h2 id="viewHeading">全部待办</h2>
+              <div class="main-header-sub" id="viewSub">按提醒时间优先排列 · 点击卡片可展开实现思路备注</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button class="pill-btn" id="btnImportDoc" type="button">📥 导入 Excel / 文档</button>
+              <input id="importFileInput" type="file" accept=".xlsx,.xls,.csv,.md,.txt" hidden />
+              <button class="pill-btn" id="btnCopyChangelog" style="display:none;" type="button">📋 复制为更新日志</button>
+            </div>
+          </div>
+
+          <!-- 速记输入栏 -->
+          <div class="composer" id="composerBox">
+            <div class="composer-top">
+              <input class="composer-input" id="inpNewTitle" type="text" placeholder="输入一条新需求或实现点，回车直接收入云笈..." />
+              <button class="btn-add" id="btnAddTask" type="button">录入</button>
+            </div>
+            <div class="composer-meta">
+              <select class="mini-select" id="selProj">
+                <option value="小玉工具箱">项目：小玉工具箱</option>
+                <option value="小玉云笈">项目：小玉云笈</option>
+                <option value="日常杂项">项目：日常杂项</option>
+              </select>
+              <select class="mini-select" id="selType">
+                <option value="feat">类型：新功能</option>
+                <option value="bug">类型：Bug 修复</option>
+                <option value="opt">类型：体验优化</option>
+              </select>
+              <select class="mini-select" id="selDue">
+                <option value="30">提醒：30 分钟后</option>
+                <option value="5s">提醒：5 秒后（立刻试弹窗）</option>
+                <option value="120">提醒：2 小时后</option>
+                <option value="today20">提醒：今天 20:00</option>
+                <option value="none">不设提醒时间</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 搜索与类型筛选条 -->
+          <div class="filter-bar" id="filterBar">
+            <div class="search-box">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="inpSearch" type="text" placeholder="搜索需求标题或备注..." />
+            </div>
+            <div class="type-pills" id="typePills">
+              <button class="type-pill active" data-tfilter="all" type="button">全部</button>
+              <button class="type-pill" data-tfilter="bug" type="button">Bug</button>
+              <button class="type-pill" data-tfilter="feat" type="button">功能</button>
+              <button class="type-pill" data-tfilter="opt" type="button">优化</button>
+            </div>
+          </div>
+
+          <!-- 需求列表 -->
+          <div class="task-list" id="taskList"></div>
+
+          <!-- 主界面底部分页条 -->
+          <div class="pagination-bar" id="paginationBar">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="pagerSummary">共 0 条 · 第 1 / 1 页</span>
+              <select class="mini-select" id="selPageSize" style="padding:2px 8px;font-size:11px;">
+                <option value="8">8 条 / 页</option>
+                <option value="10" selected>10 条 / 页</option>
+                <option value="20">20 条 / 页</option>
+              </select>
+            </div>
+            <div class="pager-controls" id="pagerControls"></div>
+          </div>
+
+          <!-- 设置页 -->
+          <div class="settings-view" id="settingsView" style="display:none;">
+            <section class="settings-group">
+              <div class="settings-group-head">
+                <h3>外观与显示</h3>
+                <span>主题配色与列表分页密度 · 修改即时生效</span>
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row"><span class="settings-label">界面主题</span></div>
+                    <div class="settings-desc">在小玉工具箱浅色纸面与夜间深色主题间切换，顶栏与托盘同步生效。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <div class="seg-control" id="segTheme">
+                      <button class="seg-btn active" data-stheme="light" type="button">浅色</button>
+                      <button class="seg-btn" data-stheme="dark" type="button">深色</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row"><span class="settings-label">主界面每页条数</span></div>
+                    <div class="settings-desc">列表较长时按页展示，顶部悬停抽屉固定每页 5 条保持轻盈。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <div class="seg-control" id="segPageSize">
+                      <button class="seg-btn" data-spage="8" type="button">8 条</button>
+                      <button class="seg-btn active" data-spage="10" type="button">10 条</button>
+                      <button class="seg-btn" data-spage="20" type="button">20 条</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <div class="settings-group-head">
+                <h3>顶部贴边抽屉</h3>
+                <span>收进托盘后的屏幕顶边快捷条与防误触体验</span>
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row">
+                      <span class="settings-label">关闭主窗口时显示顶部细条</span>
+                      <span class="settings-status active" id="stDockOnClose">已开启</span>
+                    </div>
+                    <div class="settings-desc">点击右上角 ✕ 收进托盘时自动唤出屏幕顶边小横条；关闭后仅驻留托盘。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <button class="toggle-switch on" id="togDockOnClose" type="button" aria-label="关闭主窗口时显示顶部细条"></button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row"><span class="settings-label">悬停展开防误触延迟</span></div>
+                    <div class="settings-desc">鼠标滑过浏览器标签页时避免误弹抽屉，默认 150ms 手感最稳。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <div class="seg-control" id="segHoverDelay">
+                      <button class="seg-btn" data-shover="100" type="button">100ms</button>
+                      <button class="seg-btn active" data-shover="150" type="button">150ms</button>
+                      <button class="seg-btn" data-shover="250" type="button">250ms</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row"><span class="settings-label">顶部细条水平位置</span></div>
+                    <div class="settings-desc">细条和展开后的抽屉顶栏均可按住左右拖动，拖偏后可一键复位居中。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <button class="pill-btn" id="btnResetDockPos" type="button">恢复居中</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <div class="settings-group-head">
+                <h3>提醒与防打扰</h3>
+                <span>到点弹窗、提示音与全屏游戏 / 视频自动避让</span>
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row">
+                      <span class="settings-label">到点柔和提示音</span>
+                      <span class="settings-status active" id="stSound">已开启</span>
+                    </div>
+                    <div class="settings-desc">需求到期弹出提醒卡片时播放轻柔双音提示，与托盘静音状态联动。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <button class="pill-btn" id="btnTestChime" type="button">试听</button>
+                    <button class="toggle-switch on" id="togSound" type="button" aria-label="到点柔和提示音"></button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row"><span class="settings-label">默认贪睡推迟时长</span></div>
+                    <div class="settings-desc">决定提醒卡片上「稍后再提醒」按钮的默认延后分钟数。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <div class="seg-control" id="segSnooze">
+                      <button class="seg-btn" data-ssnooze="5" type="button">5 分钟</button>
+                      <button class="seg-btn active" data-ssnooze="10" type="button">10 分钟</button>
+                      <button class="seg-btn" data-ssnooze="15" type="button">15 分钟</button>
+                      <button class="seg-btn" data-ssnooze="30" type="button">30 分钟</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row">
+                      <span class="settings-label">全屏游戏 / 视频自动避让</span>
+                      <span class="settings-status active" id="stFullscreen">已开启</span>
+                    </div>
+                    <div class="settings-desc">检测到全屏独占应用时自动隐藏顶部细条并延后提醒，退出全屏后补弹。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <button class="toggle-switch on" id="togFullscreen" type="button" aria-label="全屏游戏与视频自动避让"></button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <div class="settings-group-head">
+                <h3>系统与数据</h3>
+                <span>开机静默驻留与本地 JSON 原子存储备份</span>
+              </div>
+              <div class="settings-card">
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row">
+                      <span class="settings-label">开机自启动（静默收进托盘）</span>
+                      <span class="settings-status" id="stAutoStart">已关闭</span>
+                    </div>
+                    <div class="settings-desc">开机后静默启动并驻留托盘与顶部细条，不主动弹出主窗口打扰。</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <button class="toggle-switch" id="togAutoStart" type="button" aria-label="开机自启动"></button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-info">
+                    <div class="settings-label-row"><span class="settings-label">本地数据文件与备份</span></div>
+                    <div class="settings-desc">默认路径：%AppData%\KogyokuFolio\data.json（原子写入防损坏）</div>
+                  </div>
+                  <div class="settings-ctrl">
+                    <button class="pill-btn" id="btnExportJson" type="button">导出 JSON 备份</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+    </section>
+  </div>
+
+  <!-- 3. 到点提醒弹窗堆栈 -->
+  <div class="reminder-stack" id="reminderStack"></div>
+
+  <!-- 原型操作指引 -->
+  <div class="demo-guide" id="demoGuide">
+    <div class="guide-title">
+      <span>✨ 交互原型试玩指南</span>
+      <button id="closeGuide" title="隐藏提示">✕</button>
+    </div>
+    1. 点右上角 <strong>✕</strong>：窗口收入右下角托盘，顶部出现<strong>贴边小横条</strong>。<br />
+    2. 鼠标滑到屏幕最上方<strong>粉色细条</strong>：自动滑出液态玻璃浮窗，可直接打勾完成或速记。<br />
+    3. 点 <strong>模拟到点提醒</strong> 或录入一条「5秒后」需求：体验到点弹窗 + 轻提示音。<br />
+    4. 右键右下角<strong>托盘图标</strong>可唤出菜单，左键恢复主界面。
+  </div>
+
+  <!-- 4. 模拟 Windows 底部任务栏 -->
+  <footer class="win-taskbar">
+    <div style="font-size:12px;color:var(--muted);font-weight:600;">Windows 桌面模拟预览</div>
+
+    <div class="tb-center">
+      <div class="tb-app-pill" id="tbRestoreBtn" title="点击显示/收起主界面">
+        <span style="width:16px;height:16px;border-radius:5px;background:linear-gradient(135deg,#ae2e43,#f27b8e);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:10px;font-weight:800;">玉</span>
+        <span>小玉云笈</span>
+      </div>
+    </div>
+
+    <div class="tb-tray">
+      <button class="tray-icon-btn" id="trayBtn" title="左键：打开小玉云笈 · 右键：托盘菜单">
+        <div class="brand-icon" style="width:22px;height:22px;border-radius:6px;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+        </div>
+        <span class="tray-badge-dot" id="trayDot"></span>
+      </button>
+      <div class="tb-clock" id="tbClock">03:45<br />2026/12/27</div>
+    </div>
+  </footer>
+
+  <!-- 托盘右键菜单 -->
+  <div class="tray-menu" id="trayMenu">
+    <button id="tmOpen"><span>📂 打开主界面</span></button>
+    <button id="tmToggleDock"><span>🎀 显示/隐藏顶部横条</span></button>
+    <button id="tmTestRem"><span>🔔 测试到点提醒</span></button>
+    <hr />
+    <button id="tmTheme"><span>🌓 切换浅色 / 深色</span></button>
+    <button id="tmMute"><span>🔊 提示音：开启</span></button>
+  </div>
+
+  <script>
+    (function () {
+      const now = Date.now();
+      const m = 60 * 1000;
+      const h = 60 * m;
+      let tasks = [
+        { id: 1, title: "修复体力胶囊 staminaDroplet 左侧缺少 r.X 偏移的问题", project: "小玉工具箱", type: "bug", note: "internal/app/ui_stamina.go 第 554-556 行，给 cx0 加上 r.X 偏移后回归测试液态充能动效。", dueAt: now + 18 * m, status: "todo", reminded: false, completedAt: null },
+        { id: 2, title: "给小玉云笈设计顶部贴边细条的 150ms 防误触延迟", project: "小玉云笈", type: "feat", note: "避免切换浏览器标签页时误触发抽屉展开，离开浮窗后延迟 240ms 收起。", dueAt: now + 45 * m, status: "todo", reminded: false, completedAt: null },
+        { id: 3, title: "整理 v0.7.1-beta8 更新日志并导出粉色公告海报", project: "小玉工具箱", type: "opt", note: "直接用 tools/poster-generator.html 改版本号和口令导出 2x PNG。", dueAt: now + 2 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 4, title: "小玉云笈接入 excelize 解析 .xlsx 需求表", project: "小玉云笈", type: "feat", note: "支持首行表头智能映射：标题/项目/类型/提醒时间/备注/状态。", dueAt: now + 3 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 5, title: "核对家园双栏调度视图在 125% DPI 下的对齐精度", project: "小玉工具箱", type: "bug", note: "重点检查右侧岗位卡片与滚动条边缘间距。", dueAt: now + 4 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 6, title: "实现顶部贴边抽屉横向拖拽并持久化保存 dock_x_ratio", project: "小玉云笈", type: "feat", note: "休眠细条和展开抽屉顶栏空白区均可拖动，拖动期间锁定不收起。", dueAt: now + 5 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 7, title: "验证 UID 授权国内直连节点弱网超时重试文案", project: "小玉工具箱", type: "opt", note: "超时 5s 给出清晰重试引导，避免用户误以为卡死。", dueAt: now + 8 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 8, title: "补齐外部模组导入失败时的错误堆栈折叠展示", project: "小玉工具箱", type: "opt", note: "默认展示一行人类可读报错，点击展开详细日志方便群友反馈。", dueAt: now + 12 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 9, title: "小玉云笈系统托盘右键菜单增加勿扰静音与开机自启", project: "小玉云笈", type: "feat", note: "注册表 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run，支持 --minimized。", dueAt: now + 18 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 10, title: "排查奇波批量转移中断后按原布局还原的边界状态", project: "小玉工具箱", type: "bug", note: "满格原位换位中途断线时确保写后核对准确回滚。", dueAt: now + 24 * h, status: "todo", reminded: false, completedAt: null },
+        { id: 11, title: "调研 Windows 全屏游戏检测（SHQueryUserNotificationState）", project: "小玉云笈", type: "feat", note: "检测到全屏游戏或视频时自动隐藏顶部细条，不抢焦点。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 12, title: "给小玉云笈主界面增加多选批量改项目和批量设提醒", project: "小玉云笈", type: "feat", note: "应对 Excel 一次导入几十条待办后的快速整理场景。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 13, title: "优化相机反虚化在坐骑贴近镜头时的过渡平滑度", project: "小玉工具箱", type: "opt", note: "保持零改游戏文件、停用即还原原则。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 14, title: "单文件 exe 启动释放内置运行时增加文件占用检测", project: "小玉工具箱", type: "bug", note: "游戏未彻底关闭时友好提示先关闭游戏再覆盖。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 15, title: "实现单实例互斥锁与二次启动唤醒已有主窗口", project: "小玉云笈", type: "feat", note: "CreateMutexW + 自定义消息唤醒，避免任务栏重复开两个。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 16, title: "支持 Markdown 勾选清单（- [ ] / - [x]）直接拖入导入", project: "小玉云笈", type: "feat", note: "拖入项目里的待办 md 文档自动区分待办与已完成。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 17, title: "整理群公告常见问题 FAQ 顺手放进设置页帮助入口", project: "日常杂项", type: "opt", note: "减少群里重复回答“怎么激活口令”“为什么桥接没生效”。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 18, title: "给小玉云笈到点提醒增加休眠唤醒后的错过补提醒汇总", project: "小玉云笈", type: "feat", note: "电脑合盖休眠错过多个节点时唤醒后统一提示不漏事。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 19, title: "测试高刷屏下液态玻璃弹窗滑入动画帧率与 CPU 占用", project: "小玉工具箱", type: "opt", note: "静默常驻时保证 CPU 接近 0%、内存控制在 20MB 内。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 20, title: "备份本周开发资料并同步整理本地壁纸素材目录", project: "日常杂项", type: "opt", note: "顺手归档花会结缘之约系列立绘与海报模板。", dueAt: null, status: "todo", reminded: false, completedAt: null },
+        { id: 21, title: "完成小玉工具箱 0.7.1 粉色公告海报生成器", project: "小玉工具箱", type: "feat", note: "已内置樱花流璃/花会暖桃/星原浅粉三套主题，支持一键导出 PNG。", dueAt: now - 40 * m, status: "done", reminded: true, completedAt: now - 35 * m },
+        { id: 22, title: "完成小玉云笈 DESIGN.md 架构与视觉定稿", project: "小玉云笈", type: "feat", note: "已对齐小玉工具箱双层悬浮大卡片风格与翻页导入规范。", dueAt: now - 15 * m, status: "done", reminded: true, completedAt: now - 10 * m }
+      ];
+
+      let nextId = 23;
+      let currentView = "todo"; // todo | urgent | done
+      let currentProj = null;   // null | projectName
+      let typeFilter = "all";   // all | bug | feat | opt
+      let searchQuery = "";
+      let mainPage = 1;
+      let mainPageSize = 10;
+      let drawerPage = 1;
+      const DRAWER_PAGE_SIZE = 5;
+      let expandedIds = new Set();
+      let isMinimized = false;
+      let dockVisible = false;
+      let dockPinned = false;
+      let isMuted = false;
+      let dockOnClose = true;
+      let hoverDelayMs = 150;
+      let snoozeMinutes = 10;
+      let fullscreenSuppress = true;
+      let autoStart = false;
+
+      const mainWindow = document.getElementById("mainWindow");
+      const topDock = document.getElementById("topDock");
+      const dockBar = document.getElementById("dockBar");
+      const dockLabel = document.getElementById("dockLabel");
+      const dockHandle = document.getElementById("dockHandle");
+      let drawerTab = "todo"; // 默认展示待办列表
+      const drawerList = document.getElementById("drawerList");
+      const drawerFooter = document.getElementById("drawerFooter");
+      const drawerPager = document.getElementById("drawerPager");
+      const drawerPageInfo = document.getElementById("drawerPageInfo");
+      const drawerPrevBtn = document.getElementById("drawerPrevBtn");
+      const drawerNextBtn = document.getElementById("drawerNextBtn");
+      const drawerTodoCnt = document.getElementById("drawerTodoCnt");
+      const drawerDoneCnt = document.getElementById("drawerDoneCnt");
+      const drawerQuickInput = document.getElementById("drawerQuickInput");
+      const filterBar = document.getElementById("filterBar");
+      const paginationBar = document.getElementById("paginationBar");
+      const settingsView = document.getElementById("settingsView");
+      const inpSearch = document.getElementById("inpSearch");
+      const selPageSize = document.getElementById("selPageSize");
+      const pagerSummary = document.getElementById("pagerSummary");
+      const pagerControls = document.getElementById("pagerControls");
+
+      document.querySelectorAll("[data-dtab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          drawerTab = btn.dataset.dtab;
+          drawerPage = 1;
+          document.querySelectorAll("[data-dtab]").forEach((b) => b.classList.toggle("active", b === btn));
+          renderDrawer();
+        });
+      });
+
+      drawerPrevBtn.addEventListener("click", () => {
+        if (drawerPage > 1) { drawerPage--; renderDrawer(); }
+      });
+      drawerNextBtn.addEventListener("click", () => {
+        drawerPage++; renderDrawer();
+      });
+
+      inpSearch.addEventListener("input", () => {
+        searchQuery = inpSearch.value.trim().toLowerCase();
+        mainPage = 1;
+        renderMainList();
+      });
+
+      document.querySelectorAll("[data-tfilter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          typeFilter = btn.dataset.tfilter;
+          mainPage = 1;
+          document.querySelectorAll("[data-tfilter]").forEach((b) => b.classList.toggle("active", b === btn));
+          renderMainList();
+        });
+      });
+
+      selPageSize.addEventListener("change", () => {
+        mainPageSize = Number(selPageSize.value) || 10;
+        mainPage = 1;
+        renderMainList();
+      });
+
+
+      const taskList = document.getElementById("taskList");
+      const viewHeading = document.getElementById("viewHeading");
+      const viewSub = document.getElementById("viewSub");
+      const composerBox = document.getElementById("composerBox");
+      const btnCopyChangelog = document.getElementById("btnCopyChangelog");
+
+      const inpNewTitle = document.getElementById("inpNewTitle");
+      const selProj = document.getElementById("selProj");
+      const selType = document.getElementById("selType");
+      const selDue = document.getElementById("selDue");
+
+      const reminderStack = document.getElementById("reminderStack");
+      const trayBtn = document.getElementById("trayBtn");
+      const trayMenu = document.getElementById("trayMenu");
+      const trayDot = document.getElementById("trayDot");
+      const tmMute = document.getElementById("tmMute");
+
+      // 柔和的合成提示音（无需外部音频文件）
+      function playChime() {
+        if (isMuted) return;
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const notes = [587.33, 880]; // D5 -> A5 清脆柔和
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = freq;
+            const start = ctx.currentTime + idx * 0.11;
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.36);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.38);
+          });
+        } catch (e) {}
+      }
+
+      function formatRemaining(ts) {
+        if (!ts) return "";
+        const diff = ts - Date.now();
+        if (diff <= 0) return "已到点";
+        const sec = Math.ceil(diff / 1000);
+        if (sec < 60) return `${sec} 秒后`;
+        const min = Math.ceil(diff / 60000);
+        if (min < 60) return `${min} 分钟后`;
+        const hr = Math.floor(min / 60);
+        const remMin = min % 60;
+        if (hr < 24) return remMin ? `${hr} 小时 ${remMin} 分后` : `${hr} 小时后`;
+        const d = new Date(ts);
+        return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      }
+
+      function formatClockTime(ts) {
+        const d = new Date(ts);
+        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      }
+
+      function typeMeta(type) {
+        if (type === "bug") return { label: "Bug", cls: "tag-bug" };
+        if (type === "opt") return { label: "优化", cls: "tag-opt" };
+        return { label: "功能", cls: "tag-feat" };
+      }
+
+      function isUrgent(t) {
+        return t.status === "todo" && t.dueAt && (t.dueAt - Date.now() <= 60 * 60 * 1000);
+      }
+
+      function sortTodos(list) {
+        return [...list].sort((a, b) => {
+          if (a.dueAt && b.dueAt) return a.dueAt - b.dueAt;
+          if (a.dueAt) return -1;
+          if (b.dueAt) return 1;
+          return b.id - a.id;
+        });
+      }
+
+      function renderCounts() {
+        const todos = tasks.filter((t) => t.status === "todo");
+        const urgents = todos.filter(isUrgent);
+        const dones = tasks.filter((t) => t.status === "done");
+
+        document.getElementById("cntTodo").textContent = todos.length;
+        document.getElementById("cntUrgent").textContent = urgents.length;
+        document.getElementById("cntDone").textContent = dones.length;
+        document.getElementById("cntProjBox").textContent = todos.filter((t) => t.project === "小玉工具箱").length;
+        document.getElementById("cntProjFolio").textContent = todos.filter((t) => t.project === "小玉云笈").length;
+        document.getElementById("cntProjMisc").textContent = todos.filter((t) => t.project === "日常杂项").length;
+
+        drawerTodoCnt.textContent = todos.length;
+        drawerDoneCnt.textContent = dones.length;
+        dockLabel.textContent = urgents.length
+          ? `小玉云笈 · ${urgents.length} 项即将到期`
+          : `小玉云笈 · ${todos.length} 项待办`;
+
+        dockBar.classList.toggle("urgent", urgents.length > 0);
+        trayDot.style.display = todos.length > 0 ? "block" : "none";
+      }
+
+      function renderMainList() {
+        if (!currentProj && currentView === "settings") {
+          viewHeading.textContent = "设置";
+          viewSub.textContent = "外观显示、顶部抽屉、提醒防打扰与本地数据备份";
+          composerBox.style.display = "none";
+          filterBar.style.display = "none";
+          taskList.style.display = "none";
+          paginationBar.style.display = "none";
+          btnImportDoc.style.display = "none";
+          btnCopyChangelog.style.display = "none";
+          settingsView.style.display = "flex";
+          syncSettingsUI();
+          return;
+        }
+
+        filterBar.style.display = "flex";
+        taskList.style.display = "flex";
+        paginationBar.style.display = "flex";
+        btnImportDoc.style.display = "inline-flex";
+        settingsView.style.display = "none";
+
+        let filtered = [];
+        if (currentProj) {
+          viewHeading.textContent = currentProj;
+          viewSub.textContent = `当前项目下的待办需求`;
+          composerBox.style.display = "flex";
+          btnCopyChangelog.style.display = "none";
+          filtered = sortTodos(tasks.filter((t) => t.status === "todo" && t.project === currentProj));
+        } else if (currentView === "todo") {
+          viewHeading.textContent = "全部待办";
+          viewSub.textContent = "按提醒时间优先排列 · 点击卡片可展开实现思路备注";
+          composerBox.style.display = "flex";
+          btnCopyChangelog.style.display = "none";
+          filtered = sortTodos(tasks.filter((t) => t.status === "todo"));
+        } else if (currentView === "urgent") {
+          viewHeading.textContent = "即将到期";
+          viewSub.textContent = "1 小时内到期或已到点的优先需求";
+          composerBox.style.display = "flex";
+          btnCopyChangelog.style.display = "none";
+          filtered = sortTodos(tasks.filter(isUrgent));
+        } else {
+          viewHeading.textContent = "已完成归档";
+          viewSub.textContent = "支持撤回误点 · 可一键整理成更新日志";
+          composerBox.style.display = "none";
+          btnCopyChangelog.style.display = "inline-flex";
+          filtered = tasks.filter((t) => t.status === "done").sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+        }
+
+        if (typeFilter !== "all") {
+          filtered = filtered.filter((t) => t.type === typeFilter);
+        }
+        if (searchQuery) {
+          filtered = filtered.filter((t) =>
+            t.title.toLowerCase().includes(searchQuery) || (t.note || "").toLowerCase().includes(searchQuery)
+          );
+        }
+
+        const total = filtered.length;
+        const totalPages = Math.max(1, Math.ceil(total / mainPageSize));
+        if (mainPage > totalPages) mainPage = totalPages;
+        const pageItems = filtered.slice((mainPage - 1) * mainPageSize, mainPage * mainPageSize);
+
+        pagerSummary.textContent = `共 ${total} 条 · 第 ${mainPage} / ${totalPages} 页`;
+        pagerControls.innerHTML = "";
+        const prevBtn = document.createElement("button");
+        prevBtn.className = "pager-btn";
+        prevBtn.textContent = "上一页";
+        prevBtn.disabled = mainPage <= 1;
+        prevBtn.addEventListener("click", () => { mainPage--; renderMainList(); });
+        pagerControls.appendChild(prevBtn);
+
+        for (let p = 1; p <= totalPages; p++) {
+          const pBtn = document.createElement("button");
+          pBtn.className = "pager-btn" + (p === mainPage ? " active" : "");
+          pBtn.textContent = String(p);
+          pBtn.addEventListener("click", () => { mainPage = p; renderMainList(); });
+          pagerControls.appendChild(pBtn);
+        }
+
+        const nextBtn = document.createElement("button");
+        nextBtn.className = "pager-btn";
+        nextBtn.textContent = "下一页";
+        nextBtn.disabled = mainPage >= totalPages;
+        nextBtn.addEventListener("click", () => { mainPage++; renderMainList(); });
+        pagerControls.appendChild(nextBtn);
+
+        if (!pageItems.length) {
+          taskList.innerHTML = `
+            <div class="empty-state">
+              <div style="font-size:28px;">🌸</div>
+              <div>${searchQuery || typeFilter !== "all" ? "没有匹配当前筛选条件的需求" : (currentView === "done" ? "还没有已归档的需求" : "云笈里暂时空空如也，记一条新需求吧")}</div>
+            </div>
+          `;
+          return;
+        }
+
+        taskList.innerHTML = "";
+        pageItems.forEach((t) => {
+          const tm = typeMeta(t.type);
+          const card = document.createElement("div");
+          card.className = "task-card" + (t.status === "done" ? " is-done" : "") + (expandedIds.has(t.id) ? " expanded" : "");
+          card.dataset.id = t.id;
+
+          const timeHtml = t.status === "done"
+            ? `<span class="tag tag-time done">完成于 ${formatClockTime(t.completedAt || Date.now())}</span>`
+            : (t.dueAt ? `<span class="tag tag-time ${isUrgent(t) ? "urgent" : ""}">⏰ ${formatRemaining(t.dueAt)}</span>` : "");
+
+          card.innerHTML = `
+            <div class="task-row">
+              <button class="check-btn ${t.status === "done" ? "checked" : ""}" title="${t.status === "done" ? "撤回到待办" : "点击完成并收进已完成"}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </button>
+              <div class="task-content">
+                <div class="task-title">${escapeHtml(t.title)}</div>
+                <div class="task-tags">
+                  <span class="tag ${tm.cls}">${tm.label}</span>
+                  <span class="tag tag-proj">${escapeHtml(t.project)}</span>
+                  ${timeHtml}
+                </div>
+              </div>
+            </div>
+            <div class="task-note-box">
+              <textarea class="task-note-input" placeholder="补充实现思路、文件路径或验收条件...">${escapeHtml(t.note || "")}</textarea>
+            </div>
+          `;
+
+          const checkBtn = card.querySelector(".check-btn");
+          checkBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleTaskStatus(t.id, card);
+          });
+
+          card.querySelector(".task-content").addEventListener("click", () => {
+            if (expandedIds.has(t.id)) expandedIds.delete(t.id);
+            else expandedIds.add(t.id);
+            card.classList.toggle("expanded");
+          });
+
+          card.querySelector(".task-note-input").addEventListener("input", (e) => {
+            t.note = e.target.value;
+          });
+
+          taskList.appendChild(card);
+        });
+      }
+
+      function renderDrawer() {
+        const isDoneTab = drawerTab === "done";
+        drawerFooter.style.display = isDoneTab ? "none" : "flex";
+        const allList = isDoneTab
+          ? tasks.filter((t) => t.status === "done").sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0))
+          : sortTodos(tasks.filter((t) => t.status === "todo"));
+
+        const totalPages = Math.max(1, Math.ceil(allList.length / DRAWER_PAGE_SIZE));
+        if (drawerPage > totalPages) drawerPage = totalPages;
+        const list = allList.slice((drawerPage - 1) * DRAWER_PAGE_SIZE, drawerPage * DRAWER_PAGE_SIZE);
+
+        drawerPager.classList.toggle("show", allList.length > DRAWER_PAGE_SIZE);
+        drawerPageInfo.textContent = `${drawerPage} / ${totalPages}`;
+        drawerPrevBtn.disabled = drawerPage <= 1;
+        drawerNextBtn.disabled = drawerPage >= totalPages;
+
+        if (!list.length) {
+          drawerList.innerHTML = `<div style="padding:18px 8px;text-align:center;font-size:12px;color:var(--muted);">${isDoneTab ? "还没有已归档的需求" : "🎉 近期待办都清空啦"}</div>`;
+          return;
+        }
+        drawerList.innerHTML = "";
+        list.forEach((t) => {
+          const tm = typeMeta(t.type);
+          const item = document.createElement("div");
+          item.className = "drawer-item" + (isDoneTab ? " is-done" : "");
+          const timeInfo = isDoneTab
+            ? `<span style="color:var(--success);font-weight:700;">· 完成于 ${formatClockTime(t.completedAt || Date.now())}</span>`
+            : (t.dueAt ? `<span style="color:${isUrgent(t) ? "var(--danger)" : "var(--accent)"};font-weight:700;">· ${formatRemaining(t.dueAt)}</span>` : "");
+
+          item.innerHTML = `
+            <button class="check-btn ${isDoneTab ? "checked" : ""}" title="${isDoneTab ? "撤回到待办" : "完成并归档"}">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </button>
+            <div class="drawer-item-body">
+              <div class="drawer-item-title">${escapeHtml(t.title)}</div>
+              <div class="drawer-item-meta">
+                <span class="tag ${tm.cls}" style="padding:0 6px;font-size:10px;">${tm.label}</span>
+                <span>${escapeHtml(t.project)}</span>
+                ${timeInfo}
+              </div>
+            </div>
+            ${!isDoneTab && t.dueAt ? `<button class="drawer-snooze" title="推迟 10 分钟">+10m</button>` : ""}
+          `;
+
+          item.querySelector(".check-btn").addEventListener("click", () => {
+            toggleTaskStatus(t.id, item);
+          });
+
+          const snoozeBtn = item.querySelector(".drawer-snooze");
+          if (snoozeBtn) {
+            snoozeBtn.addEventListener("click", () => {
+              t.dueAt = Math.max(Date.now(), t.dueAt || Date.now()) + 10 * 60 * 1000;
+              t.reminded = false;
+              renderAll();
+            });
+          }
+
+          drawerList.appendChild(item);
+        });
+      }
+
+      function renderAll() {
+        renderCounts();
+        renderMainList();
+        renderDrawer();
+      }
+
+      function toggleTaskStatus(id, domEl) {
+        const t = tasks.find((x) => x.id === id);
+        if (!t) return;
+        if (domEl) domEl.classList.add("completing");
+        setTimeout(() => {
+          if (t.status === "todo") {
+            t.status = "done";
+            t.completedAt = Date.now();
+          } else {
+            t.status = "todo";
+            t.completedAt = null;
+          }
+          renderAll();
+        }, 170);
+      }
+
+      function addTask(title, project, type, dueOpt) {
+        const clean = title.trim();
+        if (!clean) return;
+        let dueAt = null;
+        if (dueOpt === "5s") dueAt = Date.now() + 5000;
+        else if (dueOpt === "30") dueAt = Date.now() + 30 * 60 * 1000;
+        else if (dueOpt === "120") dueAt = Date.now() + 120 * 60 * 1000;
+        else if (dueOpt === "today20") {
+          const d = new Date();
+          d.setHours(20, 0, 0, 0);
+          if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+          dueAt = d.getTime();
+        }
+
+        tasks.unshift({
+          id: nextId++,
+          title: clean,
+          project: project || "小玉工具箱",
+          type: type || "feat",
+          note: "",
+          dueAt,
+          status: "todo",
+          reminded: false,
+          completedAt: null
+        });
+        renderAll();
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      // 到点提醒弹窗
+      function showReminder(task) {
+        playChime();
+        const card = document.createElement("div");
+        card.className = "reminder-card";
+        card.innerHTML = `
+          <div class="rem-head">
+            <span>🔔 小玉云笈 · 需求到点提醒</span>
+            <span>${formatClockTime(Date.now())}</span>
+          </div>
+          <div class="rem-title">${escapeHtml(task.title)}</div>
+          <div class="rem-meta">项目：${escapeHtml(task.project)} · ${typeMeta(task.type).label}</div>
+          <div class="rem-actions">
+            <button class="rem-btn primary">已完成</button>
+            <button class="rem-btn soft">${snoozeMinutes}分钟后再提醒</button>
+            <button class="rem-btn ghost">知道了</button>
+          </div>
+        `;
+
+        const dismiss = () => {
+          card.style.opacity = "0";
+          card.style.transform = "translateX(24px)";
+          card.style.transition = "all 0.2s ease";
+          setTimeout(() => card.remove(), 200);
+        };
+
+        card.querySelector(".rem-btn.primary").addEventListener("click", () => {
+          task.status = "done";
+          task.completedAt = Date.now();
+          renderAll();
+          dismiss();
+        });
+        card.querySelector(".rem-btn.soft").addEventListener("click", () => {
+          task.dueAt = Date.now() + snoozeMinutes * 60 * 1000;
+          task.reminded = false;
+          renderAll();
+          dismiss();
+        });
+        card.querySelector(".rem-btn.ghost").addEventListener("click", dismiss);
+
+        reminderStack.appendChild(card);
+      }
+
+      // 主窗口 <-> 托盘 + 顶部细条 切换
+      function minimizeToTray() {
+        isMinimized = true;
+        mainWindow.classList.add("minimized-to-tray");
+        if (dockOnClose) {
+          dockVisible = true;
+          topDock.classList.remove("hidden");
+        }
+      }
+
+      function restoreMainWindow() {
+        isMinimized = false;
+        mainWindow.classList.remove("minimized-to-tray");
+        topDock.classList.remove("open");
+      }
+
+      document.getElementById("btnCloseToTray").addEventListener("click", minimizeToTray);
+      document.getElementById("tbRestoreBtn").addEventListener("click", () => {
+        if (isMinimized) restoreMainWindow();
+        else minimizeToTray();
+      });
+
+      // 顶部横条防误触悬停展开逻辑（150ms 进入，240ms 离开）
+      let openTimer = null;
+      let closeTimer = null;
+
+      topDock.addEventListener("mouseenter", () => {
+        clearTimeout(closeTimer);
+        if (topDock.classList.contains("open")) return;
+        openTimer = setTimeout(() => {
+          topDock.classList.add("open");
+        }, hoverDelayMs);
+      });
+
+      let draggingDock = false;
+      let dragOffsetX = 0;
+      const drawerHead = document.querySelector(".drawer-head");
+
+      topDock.addEventListener("mouseleave", () => {
+        clearTimeout(openTimer);
+        if (draggingDock || dockPinned || document.activeElement === drawerQuickInput) return;
+        closeTimer = setTimeout(() => {
+          topDock.classList.remove("open");
+        }, 240);
+      });
+
+      drawerQuickInput.addEventListener("blur", () => {
+        if (!draggingDock && !dockPinned && !topDock.matches(":hover")) {
+          closeTimer = setTimeout(() => topDock.classList.remove("open"), 220);
+        }
+      });
+
+      // 顶部细条 & 展开后的抽屉顶栏均支持水平拖动位置
+      function startDockDrag(e) {
+        if (e.target.closest(".drawer-tabs")) return;
+        draggingDock = true;
+        const rect = topDock.getBoundingClientRect();
+        dragOffsetX = e.clientX - (rect.left + rect.width / 2);
+        e.preventDefault();
+      }
+
+      dockHandle.addEventListener("mousedown", startDockDrag);
+      drawerHead.addEventListener("mousedown", startDockDrag);
+
+      window.addEventListener("mousemove", (e) => {
+        if (!draggingDock) return;
+        const targetCenter = e.clientX - dragOffsetX;
+        const clampedX = Math.max(200, Math.min(window.innerWidth - 200, targetCenter));
+        topDock.style.left = clampedX + "px";
+      });
+      window.addEventListener("mouseup", () => {
+        draggingDock = false;
+      });
+
+      // 批量导入文档（原型支持 CSV / Markdown / TXT 真实解析 + Excel 演示）
+      const btnImportDoc = document.getElementById("btnImportDoc");
+      const importFileInput = document.getElementById("importFileInput");
+
+      function parseImportedText(filename, text) {
+        const lower = filename.toLowerCase();
+        const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const imported = [];
+
+        if (lower.endsWith(".csv")) {
+          const startIdx = /^(标题|需求|任务|事项|title)/i.test(lines[0] || "") ? 1 : 0;
+          for (let i = startIdx; i < lines.length; i++) {
+            const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+            if (!cols[0]) continue;
+            const rawType = (cols[2] || "").toLowerCase();
+            const type = rawType.includes("bug") ? "bug" : (rawType.includes("优") || rawType === "opt" ? "opt" : "feat");
+            const isDone = /完成|done/i.test(cols[4] || "");
+            imported.push({
+              title: cols[0],
+              project: cols[1] || selProj.value,
+              type,
+              note: cols[3] || "",
+              status: isDone ? "done" : "todo"
+            });
+          }
+        } else {
+          lines.forEach((line) => {
+            if (line.startsWith("#")) return;
+            const doneMatch = line.match(/^[-*]\s*\[[xX]\]\s+(.+)$/);
+            const todoMatch = line.match(/^[-*]\s*\[\s*\]\s+(.+)$/);
+            const title = doneMatch ? doneMatch[1] : (todoMatch ? todoMatch[1] : line.replace(/^[-*•]\s+/, ""));
+            if (title) {
+              imported.push({
+                title,
+                project: selProj.value,
+                type: /bug|修复/i.test(title) ? "bug" : (/优化|调整/i.test(title) ? "opt" : "feat"),
+                note: `导入自 ${filename}`,
+                status: doneMatch ? "done" : "todo"
+              });
+            }
+          });
+        }
+        return imported;
+      }
+
+      btnImportDoc.addEventListener("click", () => importFileInput.click());
+      importFileInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+          const demoRows = [
+            { title: `[Excel导入] 核对 ${file.name} 中的核心需求项`, project: selProj.value, type: "feat", note: "正式 Go 版本将通过 excelize 自动解析全部工作表行", status: "todo" },
+            { title: `[Excel导入] 检查提醒时间列与项目分组映射`, project: selProj.value, type: "opt", note: "支持标题/项目/类型/提醒时间/备注/状态智能匹配", status: "todo" }
+          ];
+          demoRows.forEach((r) => {
+            tasks.unshift({ id: nextId++, ...r, dueAt: Date.now() + 60 * 60 * 1000, reminded: false, completedAt: null });
+          });
+          renderAll();
+          importFileInput.value = "";
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const parsed = parseImportedText(file.name, String(ev.target.result || ""));
+          parsed.forEach((r) => {
+            tasks.unshift({
+              id: nextId++,
+              ...r,
+              dueAt: null,
+              reminded: r.status === "done",
+              completedAt: r.status === "done" ? Date.now() : null
+            });
+          });
+          renderAll();
+          importFileInput.value = "";
+        };
+        reader.readAsText(file, "utf-8");
+      });
+
+      // 导航切换
+      document.querySelectorAll(".nav-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (!btn.dataset.view && !btn.dataset.proj) return;
+          document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          if (btn.dataset.proj) {
+            currentProj = btn.dataset.proj;
+            selProj.value = currentProj;
+          } else {
+            currentProj = null;
+            currentView = btn.dataset.view;
+          }
+          renderMainList();
+        });
+      });
+
+      // 录入新需求
+      document.getElementById("btnAddTask").addEventListener("click", () => {
+        addTask(inpNewTitle.value, selProj.value, selType.value, selDue.value);
+        inpNewTitle.value = "";
+        inpNewTitle.focus();
+      });
+      inpNewTitle.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          addTask(inpNewTitle.value, selProj.value, selType.value, selDue.value);
+          inpNewTitle.value = "";
+        }
+      });
+
+      drawerQuickInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && drawerQuickInput.value.trim()) {
+          addTask(drawerQuickInput.value, "小玉工具箱", "feat", "30");
+          drawerQuickInput.value = "";
+        }
+      });
+
+      // 主题切换
+      function applyTheme(mode) {
+        document.body.dataset.theme = mode;
+        document.getElementById("btnToggleTheme").textContent = mode === "dark" ? "☀️ 浅色" : "🌙 深色";
+        syncSettingsUI();
+      }
+      function toggleTheme() {
+        applyTheme(document.body.dataset.theme === "dark" ? "light" : "dark");
+      }
+      document.getElementById("btnToggleTheme").addEventListener("click", toggleTheme);
+
+      // 模拟到点提醒
+      function triggerTestReminder() {
+        const candidate = sortTodos(tasks.filter((t) => t.status === "todo"))[0] || tasks[0];
+        if (candidate) showReminder(candidate);
+      }
+      document.getElementById("btnTestRemind").addEventListener("click", triggerTestReminder);
+
+      // 复制更新日志
+      btnCopyChangelog.addEventListener("click", async () => {
+        const dones = tasks.filter((t) => t.status === "done");
+        const text = dones.map((t) => `- [${t.project}] ${t.title}`).join("\n");
+        try {
+          await navigator.clipboard.writeText(text);
+          btnCopyChangelog.textContent = "✅ 已复制到剪贴板";
+          setTimeout(() => (btnCopyChangelog.textContent = "📋 复制为更新日志"), 1600);
+        } catch (e) {}
+      });
+
+      // 托盘图标交互
+      trayBtn.addEventListener("click", () => {
+        trayMenu.classList.remove("open");
+        if (isMinimized) restoreMainWindow();
+        else minimizeToTray();
+      });
+
+      trayBtn.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        trayMenu.classList.toggle("open");
+      });
+
+      window.addEventListener("click", (e) => {
+        if (!trayMenu.contains(e.target) && !trayBtn.contains(e.target)) {
+          trayMenu.classList.remove("open");
+        }
+      });
+
+      document.getElementById("tmOpen").addEventListener("click", () => {
+        trayMenu.classList.remove("open");
+        restoreMainWindow();
+      });
+      document.getElementById("tmToggleDock").addEventListener("click", () => {
+        trayMenu.classList.remove("open");
+        dockVisible = !dockVisible;
+        topDock.classList.toggle("hidden", !dockVisible);
+      });
+      document.getElementById("tmTestRem").addEventListener("click", () => {
+        trayMenu.classList.remove("open");
+        triggerTestReminder();
+      });
+      document.getElementById("tmTheme").addEventListener("click", () => {
+        trayMenu.classList.remove("open");
+        toggleTheme();
+      });
+      tmMute.addEventListener("click", () => {
+        isMuted = !isMuted;
+        tmMute.querySelector("span").textContent = isMuted ? "🔇 提示音：静音" : "🔊 提示音：开启";
+        syncSettingsUI();
+      });
+
+      // 设置页状态同步与交互
+      function setStatusBadge(el, on, onText, offText) {
+        el.textContent = on ? onText : offText;
+        el.classList.toggle("active", on);
+      }
+
+      function syncSettingsUI() {
+        const curTheme = document.body.dataset.theme || "light";
+        document.querySelectorAll("[data-stheme]").forEach((b) => b.classList.toggle("active", b.dataset.stheme === curTheme));
+        document.querySelectorAll("[data-spage]").forEach((b) => b.classList.toggle("active", Number(b.dataset.spage) === mainPageSize));
+        document.querySelectorAll("[data-shover]").forEach((b) => b.classList.toggle("active", Number(b.dataset.shover) === hoverDelayMs));
+        document.querySelectorAll("[data-ssnooze]").forEach((b) => b.classList.toggle("active", Number(b.dataset.ssnooze) === snoozeMinutes));
+
+        document.getElementById("togDockOnClose").classList.toggle("on", dockOnClose);
+        setStatusBadge(document.getElementById("stDockOnClose"), dockOnClose, "已开启", "已关闭");
+
+        document.getElementById("togSound").classList.toggle("on", !isMuted);
+        setStatusBadge(document.getElementById("stSound"), !isMuted, "已开启", "已静音");
+
+        document.getElementById("togFullscreen").classList.toggle("on", fullscreenSuppress);
+        setStatusBadge(document.getElementById("stFullscreen"), fullscreenSuppress, "已开启", "已关闭");
+
+        document.getElementById("togAutoStart").classList.toggle("on", autoStart);
+        setStatusBadge(document.getElementById("stAutoStart"), autoStart, "已开启", "已关闭");
+      }
+
+      document.querySelectorAll("[data-stheme]").forEach((btn) => {
+        btn.addEventListener("click", () => applyTheme(btn.dataset.stheme));
+      });
+      document.querySelectorAll("[data-spage]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          mainPageSize = Number(btn.dataset.spage) || 10;
+          selPageSize.value = String(mainPageSize);
+          mainPage = 1;
+          syncSettingsUI();
+        });
+      });
+      document.getElementById("togDockOnClose").addEventListener("click", () => {
+        dockOnClose = !dockOnClose;
+        syncSettingsUI();
+      });
+      document.querySelectorAll("[data-shover]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          hoverDelayMs = Number(btn.dataset.shover) || 150;
+          syncSettingsUI();
+        });
+      });
+      document.getElementById("btnResetDockPos").addEventListener("click", (e) => {
+        topDock.style.left = "50%";
+        const btn = e.currentTarget;
+        btn.textContent = "✓ 已居中";
+        setTimeout(() => (btn.textContent = "恢复居中"), 1300);
+      });
+      document.getElementById("togSound").addEventListener("click", () => {
+        isMuted = !isMuted;
+        tmMute.querySelector("span").textContent = isMuted ? "🔇 提示音：静音" : "🔊 提示音：开启";
+        syncSettingsUI();
+      });
+      document.getElementById("btnTestChime").addEventListener("click", () => {
+        const prev = isMuted;
+        isMuted = false;
+        playChime();
+        isMuted = prev;
+      });
+      document.querySelectorAll("[data-ssnooze]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          snoozeMinutes = Number(btn.dataset.ssnooze) || 10;
+          syncSettingsUI();
+        });
+      });
+      document.getElementById("togFullscreen").addEventListener("click", () => {
+        fullscreenSuppress = !fullscreenSuppress;
+        syncSettingsUI();
+      });
+      document.getElementById("togAutoStart").addEventListener("click", () => {
+        autoStart = !autoStart;
+        syncSettingsUI();
+      });
+      document.getElementById("btnExportJson").addEventListener("click", (e) => {
+        const payload = {
+          schema_version: 1,
+          exported_at: new Date().toISOString(),
+          settings: {
+            theme: document.body.dataset.theme || "light",
+            page_size: mainPageSize,
+            dock_on_close: dockOnClose,
+            hover_delay_ms: hoverDelayMs,
+            muted: isMuted,
+            snooze_minutes: snoozeMinutes,
+            fullscreen_suppress: fullscreenSuppress,
+            auto_start: autoStart
+          },
+          tasks
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "kogyokufolio-backup.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        const btn = e.currentTarget;
+        btn.textContent = "✓ 已导出";
+        setTimeout(() => (btn.textContent = "导出 JSON 备份"), 1400);
+      });
+
+      document.getElementById("closeGuide").addEventListener("click", () => {
+        document.getElementById("demoGuide").style.display = "none";
+      });
+
+      // 定时扫描到点需求 + 更新倒计时与任务栏时钟
+      function tick() {
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        document.getElementById("tbClock").innerHTML = `${hh}:${mm}<br />${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+
+        let changed = false;
+        tasks.forEach((t) => {
+          if (t.status === "todo" && t.dueAt && !t.reminded && t.dueAt <= Date.now()) {
+            t.reminded = true;
+            showReminder(t);
+            changed = true;
+          }
+        });
+        if (changed) renderAll();
+        else {
+          renderCounts();
+          renderDrawer();
+        }
+      }
+
+      renderAll();
+      tick();
+      setInterval(tick, 1000);
+    })();
+  </script>
+</body>
+</html>
