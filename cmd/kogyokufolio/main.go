@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/ELY-Open-Source/CrychicUI/sound"
 	"github.com/egoist/mygo"
 	myui "github.com/egoist/mygo/ui"
 
@@ -19,6 +20,9 @@ import (
 func main() {
 	// 所有界面可见标题只显示中文「小玉云笈」，不出现英文副标题或工程代号。
 	mygo.App.SetName(ui.AppName)
+	// CrychicUI 组件默认每个动作都播放合成音效；小玉的提示音只由到点提醒的
+	// winmm 双音提示负责（并受设置里的静音开关控制），这里先全局静音组件库音效。
+	sound.SetEnabled(false)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -50,6 +54,8 @@ func main() {
 
 	// 3. 构造界面应用，并在退出前兜底落盘尚未触发的备注防抖。
 	app := ui.New(st, data, loadErr)
+	// 正式启动时播放一次克制的开屏动画（测试构造的 App 默认不开启）。
+	app.EnableLaunchAnimation()
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		app.Flush()
 	})

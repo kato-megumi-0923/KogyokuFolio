@@ -191,6 +191,83 @@ func TestDetailCardEscFlushesNote(t *testing.T) {
 	}
 }
 
+// TestDeleteDialogCancelAndConfirm 验证批量删除二次确认弹窗的取消 / 确认两条路径：
+// 取消不删除且保留当前多选，确认后弹出退场动画期间数据已原子落盘。
+func TestDeleteDialogCancelAndConfirm(t *testing.T) {
+	a, st := newTestApp(t)
+	now := testBase().UnixMilli()
+	seedTask(a, "t_1", "保留任务一", model.ProjectKogyokuBox, model.TypeFeat, model.StatusTodo, now, nil, nil)
+	seedTask(a, "t_2", "保留任务二", model.ProjectKogyokuBox, model.TypeFeat, model.StatusTodo, now+1000, nil, nil)
+	tt := ui.NewTesterWith(a.View, 880, 690, ui.TesterOptions{Now: testBase()})
+	defer tt.Close()
+	click := func(label string, mods ui.Modifiers) {
+		t.Helper()
+		tt.HoldModifiers(mods)
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.HoldModifiers(0)
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	}
+	click("保留任务一", ui.Ctrl)
+	click("保留任务二", ui.Ctrl)
+	if len(a.selected) != 2 || !tt.HasText("已选 2 条") {
+		t.Fatal(a.selected, tt.Texts())
+	}
+	// 点击删除先弹出确认框，此时不得改动数据。
+	click("删除", 0)
+	if len(a.data.Tasks) != 2 || !tt.HasText("永久删除这 2 条需求？") {
+		t.Fatalf("删除确认弹窗未出现或过早删除: %v", tt.Texts())
+	}
+	// 选择「保留」：弹窗回落退场，数据与多选状态保持。
+	click("保留", 0)
+	if len(a.data.Tasks) != 2 || len(a.selected) != 2 {
+		t.Fatalf("取消删除不应改动数据或选择: tasks=%d selected=%d", len(a.data.Tasks), len(a.selected))
+	}
+	if tt.HasText("永久删除这 2 条需求？") {
+		t.Fatalf("确认弹窗关闭后仍残留: %v", tt.Texts())
+	}
+	// 再次打开并确认删除：数据立即原子落盘，随后弹窗退场。
+	click("删除", 0)
+	click("确认永久删除 2 条", 0)
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	saved, err := st.Load()
+	if err != nil || len(saved.Tasks) != 0 {
+		t.Fatalf("确认删除后应清空任务并落盘: err=%v tasks=%d", err, len(saved.Tasks))
+	}
+	if tt.HasText("永久删除这 2 条需求？") {
+		t.Fatalf("确认删除后弹窗应已退场: %v", tt.Texts())
+	}
+}
+
+// TestLaunchOverlayFinishes 验证正式入口开启的开屏动画会按时结束并交还主界面交互。
+func TestLaunchOverlayFinishes(t *testing.T) {
+	a, _ := newTestApp(t)
+	a.EnableLaunchAnimation()
+	tt := ui.NewTesterWith(a.View, 880, 610, ui.TesterOptions{Now: testBase()})
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(1300 * time.Millisecond)
+	tt.Frame()
+	tt.Advance(16 * time.Millisecond)
+	tt.Frame()
+	if !a.launchDone.Peek() {
+		t.Fatalf("开屏动画应在 1.12 秒后结束")
+	}
+	// 幕布卸载后主界面可正常进入设置页。
+	if err := tt.Click("设置"); err != nil {
+		t.Fatalf("开屏动画结束后主界面应可交互: %v", err)
+	}
+	tt.Advance(350 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("外观、贴边抽屉、提醒与本地数据") {
+		t.Fatalf("开屏结束后未能进入设置页: %v", tt.Texts())
+	}
+}
+
 func TestDesktopCommit(t *testing.T) {
 	a, st := newTestApp(t)
 	calls := 0

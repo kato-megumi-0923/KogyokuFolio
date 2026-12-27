@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ELY-Open-Source/CrychicUI/feedback"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -416,40 +417,27 @@ func (a *App) taskListRow(e taskListEntry) {
 	})
 }
 
-// emptyState 在列表为空时居中展示线性图标与一句克制的提示。
+// emptyState 在列表为空时居中展示 CrychicUI 的 feedback.EmptyState：
+// 图标圆盘 + 标题 + 说明自下方轻盈上浮入场，文案仍沿用各视图原有的中文提示。
 func (a *App) emptyState() {
-	pal := a.pal
-	icon := iconBook
+	glyph := "book-open"
 	message := "云笈里暂时空空如也，记一条新需求吧"
+	hint := "在上方输入框写下第一条需求，按 Enter 即可收入"
 	filtered := strings.TrimSpace(a.query) != "" || (a.typeFilter != "" && a.typeFilter != model.TypeAll)
 	switch {
 	case filtered:
-		icon = iconSearch
-		message = "没有匹配当前筛选条件的需求"
+		glyph, message, hint = "search", "没有匹配当前筛选条件的需求", "试试换个关键词，或把类型筛选切回「全部」"
 	case a.viewKind == model.ViewDone:
-		icon = iconDone
-		message = "还没有已归档的需求"
+		glyph, message, hint = "circle-check-big", "还没有已归档的需求", "完成一条需求后，它会带着完成时间归档到这里"
 	case a.viewKind == model.ViewUrgent:
-		icon = iconClock
-		message = "当前没有 1 小时内到期或已逾期的需求"
+		glyph, message, hint = "clock", "当前没有 1 小时内到期或已逾期的需求", "设置提醒时间后，临期与逾期需求会自动汇集到此处"
 	case a.viewKind == model.ViewProject:
-		icon = iconFolder
-		message = "这个项目卷宗下暂时没有待办需求"
+		glyph, message, hint = "folder-open", "这个项目卷宗下暂时没有待办需求", "在上方把「项目」切到本卷宗后录入即可"
 	}
-	ui.Column().Style(
+	ui.Box().Style(
 		s.Width(s.Fill), s.MinHeight(s.Percent(100)), s.Align(s.Center), s.Justify(s.Center),
-		s.Gap(10), s.Padding(28, 20),
 	).Children(func() {
-		ui.Box().Style(
-			s.Width(44), s.Height(44), s.Radius(radiusPill),
-			s.Background(pal.accentSoft), s.Align(s.Center), s.Justify(s.Center),
-		).Children(func() {
-			ui.Icon(icon).Style(s.Width(19), s.Height(19), s.TextColor(pal.accent))
-		})
-		ui.Text(message).Style(s.FontSize(13), s.TextColor(pal.muted), s.LineHeight(1.5))
-		if !filtered && a.viewKind == model.ViewTodo {
-			ui.Text("在上方输入框写下第一条需求，按 Enter 即可收入").Style(s.FontSize(11.5), s.TextColor(pal.muted), s.Opacity(0.85))
-		}
+		feedback.EmptyState(glyph, message, hint, "", nil)
 	})
 }
 

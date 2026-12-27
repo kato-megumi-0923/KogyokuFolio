@@ -486,26 +486,21 @@ func TestComposerPopoversAndCustomDue(t *testing.T) {
 	}
 	tt.Frame()
 	if !tt.HasText("自定义提醒") {
-		t.Fatalf("自定义日期时间输入行未展开: %v", tt.Texts())
+		t.Fatalf("自定义日期时间选择面板未展开: %v", tt.Texts())
 	}
-	if err := tt.Focus("提醒日期"); err != nil {
-		t.Fatalf("聚焦提醒日期失败: %v", err)
+	// DateTimePicker 首次展开应预填一小时后的时间（虚拟时钟 09:00 → 10:00，精确到分钟）。
+	if got, want := a.customDueAt.Peek(), time.Date(2026, 12, 27, 10, 0, 0, 0, time.Local); !got.Equal(want) {
+		t.Fatalf("自定义提醒应预填一小时后 %v，实际 %v", want, got)
 	}
-	// 清空预填内容后填入指定日期时间。
-	a.customDate.Set("")
+	// 日期与时间输入由 CrychicUI datetime.DateTimePicker 绑定到 customDueAt 信号，
+	// 这里直接写入选定值，验证确认后的状态与录入落盘链路。
+	wantDue := time.Date(2027, 1, 2, 10, 30, 0, 0, time.Local)
+	a.customDueAt.Set(wantDue)
 	tt.Frame()
-	tt.Type("2027-01-02")
-	if err := tt.Focus("提醒时间"); err != nil {
-		t.Fatalf("聚焦提醒时间失败: %v", err)
-	}
-	a.customTime.Set("")
-	tt.Frame()
-	tt.Type("10:30")
 	if err := tt.Click("确定"); err != nil {
 		t.Fatalf("点击确定自定义提醒失败: %v", err)
 	}
 	tt.Frame()
-	wantDue := time.Date(2027, 1, 2, 10, 30, 0, 0, time.Local)
 	if a.dueKey != "custom" || a.customDue == nil || !a.customDue.Equal(wantDue) {
 		t.Fatalf("自定义提醒未生效: key=%q due=%v", a.dueKey, a.customDue)
 	}

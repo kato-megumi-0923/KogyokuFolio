@@ -3,6 +3,7 @@ module kogyokufolio
 go 1.27.3
 
 require (
+	github.com/ELY-Open-Source/CrychicUI v1.1.2-0.20261225040805-91cbeeed8955
 	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/xuri/excelize/v2 v2.10.1
 	golang.org/x/sys v0.50.0

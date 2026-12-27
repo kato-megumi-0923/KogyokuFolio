@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ELY-Open-Source/CrychicUI/feedback"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -73,19 +74,28 @@ type App struct {
 	customDue       *time.Time
 
 	// 跨 Dynamic 重建持久存在的局部信号
-	rev        *ui.Signal[int]
-	clock      *ui.Signal[int64]
-	searchSig  *ui.Signal[string]
-	draftSig   *ui.Signal[string]
-	toastSig   *ui.Signal[toastState]
-	detailOpen *ui.Signal[bool]
-	customOpen *ui.Signal[bool]
-	customDate *ui.Signal[string]
-	customTime *ui.Signal[string]
-	projPop    *ui.Signal[bool]
-	typePop    *ui.Signal[bool]
-	duePop     *ui.Signal[bool]
-	sizePop    *ui.Signal[bool]
+	rev         *ui.Signal[int]
+	clock       *ui.Signal[int64]
+	searchSig   *ui.Signal[string]
+	draftSig    *ui.Signal[string]
+	toastSig    *ui.Signal[toastState]
+	toastOpen   *ui.Signal[bool]
+	detailOpen  *ui.Signal[bool]
+	customOpen  *ui.Signal[bool]
+	customDueAt *ui.Signal[time.Time] // 自定义提醒时间选择器的当前值
+	projPop     *ui.Signal[bool]
+	typePop     *ui.Signal[bool]
+	duePop      *ui.Signal[bool]
+	sizePop     *ui.Signal[bool]
+
+	// 批量删除二次确认弹窗（挂在根视图上，保证确认 / 取消都能完整播放退场动画）
+	delOpen  *ui.Signal[bool]
+	delCount int
+
+	// 启动动画（仅正式入口开启；测试默认关闭，不干扰交互断言）
+	launch     bool
+	launchDone *ui.Signal[bool]
+	launchAt   time.Time
 
 	listScroll ui.Element // 当前列表滚动容器，用于翻页 / 切换筛选后回到顶部
 
@@ -119,19 +129,21 @@ func New(st *store.Store, data *model.Data, loadErr error) *App {
 		composerType: model.TypeFeat,
 		dueKey:       "30m",
 
-		rev:        ui.NewSignal(0),
-		clock:      ui.NewSignal(int64(0)),
-		searchSig:  ui.NewSignal(""),
-		draftSig:   ui.NewSignal(""),
-		toastSig:   ui.NewSignal(toastState{}),
-		detailOpen: ui.NewSignal(false),
-		customOpen: ui.NewSignal(false),
-		customDate: ui.NewSignal(""),
-		customTime: ui.NewSignal(""),
-		projPop:    ui.NewSignal(false),
-		typePop:    ui.NewSignal(false),
-		duePop:     ui.NewSignal(false),
-		sizePop:    ui.NewSignal(false),
+		rev:         ui.NewSignal(0),
+		clock:       ui.NewSignal(int64(0)),
+		searchSig:   ui.NewSignal(""),
+		draftSig:    ui.NewSignal(""),
+		toastSig:    ui.NewSignal(toastState{}),
+		toastOpen:   ui.NewSignal(false),
+		detailOpen:  ui.NewSignal(false),
+		customOpen:  ui.NewSignal(false),
+		customDueAt: ui.NewSignal(time.Time{}),
+		delOpen:     ui.NewSignal(false),
+		launchDone:  ui.NewSignal(false),
+		projPop:     ui.NewSignal(false),
+		typePop:     ui.NewSignal(false),
+		duePop:      ui.NewSignal(false),
+		sizePop:     ui.NewSignal(false),
 	}
 	if st != nil {
 		if a.storePath = st.Path(); a.storePath == "" {
@@ -339,7 +351,9 @@ func (a *App) View() {
 
 	a.toastOverlay()
 	a.detailDialog()
+	a.deleteDialog()
 	a.imports.View()
+	a.launchOverlay()
 }
 
 // paneKey 决定右侧白卡何时整体重建：列表视图切换或进出设置页时重建，
@@ -844,17 +858,20 @@ func (a *App) showToast(msg string) {
 	a.toastSeq++
 	seq := a.toastSeq
 	a.toastSig.Set(toastState{Seq: seq, Msg: msg})
+	a.toastOpen.Set(true)
 	if a.ctx == nil {
 		return
 	}
 	a.ctx.After(2200*time.Millisecond, func() {
 		if a.toastSig.Peek().Seq == seq {
-			a.toastSig.Set(toastState{})
+			// 只收起开关，保留当前文案让 Snackbar 沿原路滑落退场，不硬切消失。
+			a.toastOpen.Set(false)
 		}
 	})
 }
 
 // toastOverlay 是挂在根视图底部的轻提示层，不拦截指针。
+// 采用 CrychicUI 的 feedback.Snackbar：自下方滑入、到点沿原路滑落淡出（从哪来回哪去）。
 func (a *App) toastOverlay() {
 	ui.Box().PassThrough(true).Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(24), s.ZIndex(50),
@@ -865,17 +882,7 @@ func (a *App) toastOverlay() {
 			if t.Seq == 0 || t.Msg == "" {
 				return
 			}
-			pal := a.pal
-			ui.Box().PassThrough(true).Style(
-				s.Padding(7, 14), s.Radius(radiusPill), s.Background(pal.ink),
-				s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-				s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.18)}),
-				ui.Animate(motionToast),
-				s.Enter(s.Opacity(0), s.Translate(0, 8)),
-				s.Exit(s.Opacity(0), s.Translate(0, 6)),
-			).Children(func() {
-				ui.Text(t.Msg).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(pal.paper), s.NoWrap(true))
-			})
+			feedback.Snackbar(t.Msg, "", nil, a.toastOpen)
 		})
 	})
 }

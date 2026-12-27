@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ELY-Open-Source/CrychicUI/datetime"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -68,11 +69,12 @@ func (a *App) composer() {
 			a.composerMeta()
 		})
 
-		// 仅在选择了「自定义日期时间…」后展开的日期时间小面板：展开上浮淡入，收起时高度收拢。
+		// 仅在选择了「自定义日期时间…」后展开的日期时间小面板：
+		// 自胶囊行下缘轻落展开，收起时沿原路收拢高度并淡出（从哪来回哪去）。
 		ui.Show(a.customOpen.Get, func() {
 			ui.Box().Style(
 				s.Width(s.Fill),
-				ui.Animate(listRowMotion),
+				ui.Animate(composerPanelMotion),
 				s.Enter(s.Opacity(0), s.Translate(0, -6)),
 				s.Exit(s.Collapse(true), s.Opacity(0)),
 			).Children(func() { a.customDueRow() })
@@ -153,10 +155,9 @@ func (a *App) chooseDue(key string) {
 	a.duePop.Set(false)
 	if key == "custom" {
 		if a.customDue == nil {
-			// 首次打开展开时预填一小时后的日期与时分，减少手输。
+			// 首次展开时预填一小时后（精确到分钟），减少逐项点选。
 			base := a.now().Add(time.Hour)
-			a.customDate.Set(base.Format("2006-01-02"))
-			a.customTime.Set(base.Format("15:04"))
+			a.customDueAt.Set(time.Date(base.Year(), base.Month(), base.Day(), base.Hour(), base.Minute(), 0, 0, base.Location()))
 		}
 		a.customOpen.Set(true)
 		return
@@ -166,65 +167,42 @@ func (a *App) chooseDue(key string) {
 	a.invalidate()
 }
 
-// customDueRow 是自定义日期时间输入行：日期 YYYY-MM-DD 与时间 HH:MM 两个小输入框。
+// customDueRow 是自定义日期时间选择行：采用 CrychicUI 的 datetime.DateTimePicker，
+// 日期字段点击展开 MyGo 日历浮层，时间字段为可分段输入 / 上下键步进的时间控件；
+// 右侧「确定 / 取消」保留小玉的按压与悬停反馈。
 func (a *App) customDueRow() {
 	pal := a.pal
-	fieldAttrs := func() s.Attr {
-		return s.Of(
-			s.Height(28), s.Padding(0, 8), s.Radius(radiusSmall),
-			s.BorderWidth(1), s.BorderColor(pal.line), s.Background(pal.paper),
-			s.FontSize(12), s.TextColor(pal.ink),
-			s.Focused(s.BorderColor(pal.accent)),
-		)
-	}
 	ui.Column().Style(
-		s.Width(s.Fill), s.Padding(7, 9), s.Radius(radiusSmall),
+		s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusSmall),
 		s.Background(pal.surface), s.Gap(6),
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
-			ui.Text("自定义提醒").Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(pal.muted), s.NoWrap(true))
-			dateIn := ui.TextInput(a.customDate).Placeholder("YYYY-MM-DD")
-			dateIn.Label("提醒日期")
-			dateIn.OnSubmit(a.confirmCustomDue)
-			dateIn.AutoFocus()
-			dateIn.Style(s.Width(112), fieldAttrs())
-
-			timeIn := ui.TextInput(a.customTime).Placeholder("HH:MM")
-			timeIn.Label("提醒时间")
-			timeIn.OnSubmit(a.confirmCustomDue)
-			timeIn.Style(s.Width(72), fieldAttrs())
-
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
+			datetime.DateTimePicker("自定义提醒", a.customDueAt, datetime.DateTimePickerOptions{
+				Date: "提醒日期",
+				Time: "提醒时间",
+			})
 			a.primarySmallButton("确定", a.confirmCustomDue)
 			a.softPillButton("取消", nil, pal.paper, pal.muted, pal.hover, pal.ink, func() {
 				a.customOpen.Set(false)
 			})
 		})
-		ui.Text("格式：日期如 2026-12-28，时间如 10:00（24 小时制）").Style(
+		ui.Text("点击日期打开日历选择，时间分段可用上下键或直接输入；确认后到点由系统提醒并播放提示音").Style(
 			s.FontSize(11), s.TextColor(pal.muted),
 		)
 	})
 }
 
-// confirmCustomDue 解析自定义日期与时间，成功后写入速录提醒状态。
+// confirmCustomDue 读取日期时间选择器的当前值，回来后写入速录提醒状态。
 func (a *App) confirmCustomDue() {
-	dateStr := strings.TrimSpace(a.customDate.Peek())
-	timeStr := strings.TrimSpace(a.customTime.Peek())
-	raw := dateStr + " " + timeStr
-	loc := a.now().Location()
-	var (
-		parsed time.Time
-		err    error
-	)
-	for _, layout := range []string{"2006-01-02 15:04", "2006/1/2 15:04", "2006-1-2 15:04", "2006-01-02 15:04:05"} {
-		if parsed, err = time.ParseInLocation(layout, raw, loc); err == nil {
-			break
-		}
-	}
-	if err != nil {
-		a.showToast("日期时间格式应为 2026-12-28 与 10:00")
+	chosen := a.customDueAt.Peek()
+	if chosen.IsZero() {
+		a.showToast("请选择提醒的日期与时间")
 		return
 	}
-	chosen := parsed
+	// 归一到本地时区并抹掉秒与纳秒，保证与手输时代「精确到分钟」的提醒语义一致。
+	loc := a.now().Location()
+	t := chosen.In(loc)
+	chosen = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)
 	a.customDue = &chosen
 	a.dueKey = "custom"
 	a.customOpen.Set(false)

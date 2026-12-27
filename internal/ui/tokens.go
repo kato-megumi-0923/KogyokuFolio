@@ -52,12 +52,37 @@ var (
 		ExitEase:     ui.CubicBezier(.32, 0, .2, 1),
 	}
 	// paneSwapMotion 是主白卡内视图 / 设置页切换的入场动效：
-	// 参考「小玉工具箱」pageSwapMotion，旧页立即让位，新页 280ms 轻微上浮淡入。
+	// 对齐「小玉工具箱」pageSwapMotion：旧页立即让位，新页 300ms 由下向上 10px 轻盈淡入。
 	paneSwapMotion = &ui.Transition{
-		Animation:    ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)},
+		Animation:    ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)},
 		Pose:         true,
 		Opacity:      true,
 		ExitDuration: -1,
+	}
+	// composerPanelMotion 是速录自定义时间面板的展收动效：
+	// 展开放松下落到自然位置，收起沿原路收拢高度并淡出（从哪来回哪去）。
+	composerPanelMotion = &ui.Transition{
+		Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)},
+		Pose:         true,
+		Opacity:      true,
+		ExitDuration: 170 * time.Millisecond,
+		ExitEase:     ui.CubicBezier(.4, 0, 1, 1),
+	}
+	// confirmBackdropMotion 是二次确认弹窗遮罩的淡入淡出动效（与详情卡同一节奏）。
+	confirmBackdropMotion = &ui.Transition{
+		Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut},
+		Opacity:      true,
+		ExitDuration: 150 * time.Millisecond,
+		ExitEase:     ui.CubicBezier(.4, 0, 1, 1),
+	}
+	// confirmPanelMotion 是二次确认弹窗卡片的弹入 / 退回动效：
+	// 自下方轻抬弹入，取消或确认后沿原路回落淡出，不突兀闪现。
+	confirmPanelMotion = &ui.Transition{
+		Animation:    ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)},
+		Pose:         true,
+		Opacity:      true,
+		ExitDuration: 160 * time.Millisecond,
+		ExitEase:     ui.CubicBezier(.4, 0, 1, 1),
 	}
 	// listRowMotion 是需求卡片与分组的增删 / 换页动效：
 	// 新卡片上浮淡入，移除的卡片收起高度并淡出，其余卡片用 Position 平滑补位。
@@ -201,6 +226,10 @@ func nativeTheme(p palette, dark bool) *ui.Theme {
 	t.Border = p.line
 	t.Text = p.ink
 	t.TextMuted = p.muted
+	// 语义色也同步为小玉色板，保证 CrychicUI 的 Danger / Warning / Success 组件与自有组件同色。
+	t.Danger = p.danger
+	t.Warning = p.warn
+	t.Success = p.success
 	t.Accent = p.accent
 	t.AccentHover = p.accent
 	t.AccentPressed = p.accentFill

@@ -149,9 +149,12 @@ func (a *App) batchBar() {
 				}
 			})
 		})
-		confirm := ui.NewSignal(false)
-		del := a.softPillButton("删除", nil, p.paper, p.danger, p.dangerSoft, p.danger, func() { confirm.Set(true) })
-		a.showOptionPopover(del, confirm, 164, []popOption{{Label: fmt.Sprintf("确认永久删除 %d 条", len(a.selected)), Action: func() { confirm.Set(false); a.batch(nil) }}, {Label: "保留", Action: func() { confirm.Set(false) }}})
+		// 删除走根视图上的二次确认弹窗：带遮罩淡入与卡片弹入 / 回落退场动画，
+		// 确认后才真正批量删除，取消或 Esc 保持当前选择不变。
+		a.softPillButton("删除", nil, p.paper, p.danger, p.dangerSoft, p.danger, func() {
+			a.delCount = len(a.selected)
+			a.delOpen.Set(true)
+		})
 		a.softPillButton("取消", nil, s.Transparent, p.muted, p.paper, p.ink, func() { a.clearSelection(); a.invalidate() })
 	})
 }
