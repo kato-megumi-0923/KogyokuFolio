@@ -28,6 +28,20 @@ func floatingColors(dark, glass bool) colors {
 
 var enter = &ui.Transition{Animation: ui.Animation{Duration: 190 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}, Opacity: true, Pose: true}
 
+// drawerGlassMotion 是顶部液态玻璃抽屉的展开 / 收起动效，参考 macOS 菜单栏浮层：
+// 展开时自顶部锚点（Origin 0.5, 0）以低回弹物理弹簧轻轻落下并淡入；
+// 收起时沿原路向上缩回、淡出（从哪来回哪去），随后才隐藏窗口并恢复顶部细条。
+var drawerGlassMotion = &ui.Transition{
+	Animation:    ui.Animation{Spring: ui.SpringOptions{Duration: 420 * time.Millisecond, Bounce: 0.14}},
+	Pose:         true,
+	Opacity:      true,
+	ExitDuration: 220 * time.Millisecond,
+	ExitEase:     ui.CubicBezier(.4, 0, 1, 1),
+}
+
+// drawerExitWait 略大于抽屉退场动画时长，等内容完全收回后再隐藏浮窗。
+const drawerExitWait = 240 * time.Millisecond
+
 // drawerPin 是浮窗抽屉里的置顶图钉，与主界面顶栏 / 任务卡保持同一线性风格。
 var drawerPin = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><path d="M10 3.5l-.7 6.2L6 13.2v1.3h12v-1.3l-3.3-3.5L14 3.5"/><path d="M12 14.5V21"/></svg>`))
 
@@ -54,94 +68,111 @@ func smallButton(label string, fg, bg s.Color, fn func()) ui.Element {
 
 func (c *Controller) drawerView() {
 	glass := ui.Current().Vibrancy()
+	shown := c.drawerShown
+	if shown == nil {
+		// 单测直接渲染视图时未走 Install，默认视为展开状态。
+		shown = ui.NewSignal(true)
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).OnHover(c.hover).Children(func() {
-		ui.Dynamic(func() {
-			c.revision.Get()
-			data := c.host.Snapshot()
-			p := floatingColors(data.Settings.Theme == model.ThemeDark, glass.Get())
-			now := time.Now()
-			counts := data.Counts(now)
-			view := model.ViewTodo
-			if c.done {
-				view = model.ViewDone
-			}
-			tasks, page, pages := pageOf(data.FilterTasks(model.Filter{View: view}, now), c.page)
-			c.page = page
-			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.paper), s.Radius(18), s.BorderWidth(1), s.BorderColor(p.border), s.Padding(6, 12, 10), ui.Animate(enter), s.Enter(s.Translate(0, -8), s.Opacity(.1))).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center)).Children(func() {
-					ui.Row().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Center), s.Gap(7), s.Cursor(s.CursorMove)).OnPointer(c.drag).Children(func() {
-						ui.Box().Style(s.Width(18), s.Height(18)).Draw(func(g *ui.Painter, r ui.Rect) {
-							x, y := r.X, r.Y
-							g.StrokePolyline([][2]float32{{x + 9, y + 4}, {x + 1, y + 2}, {x + 1, y + 14}, {x + 9, y + 16}, {x + 17, y + 14}, {x + 17, y + 2}, {x + 9, y + 4}, {x + 9, y + 16}}, 1.4, p.accent)
+		// 显隐放在 ui.Show 里：展开插入时播放弹簧入场，收起时先完整播放退场动画再卸载，
+		// 外层容器在整个展开期间保持不变，数据刷新（c.bump）不会重播入场动画。
+		ui.Show(shown.Get, func() {
+			ui.Column().Style(
+				s.Width(s.Fill), s.Height(s.Fill),
+				ui.Animate(drawerGlassMotion),
+				s.Origin(0.5, 0.02),
+				s.Enter(s.Opacity(0), s.Translate(0, -14), s.Scale(0.94)),
+				s.Exit(s.Opacity(0), s.Translate(0, -10), s.Scale(0.96)),
+			).Children(func() {
+				ui.Dynamic(func() {
+					c.revision.Get()
+					data := c.host.Snapshot()
+					p := floatingColors(data.Settings.Theme == model.ThemeDark, glass.Get())
+					now := time.Now()
+					counts := data.Counts(now)
+					view := model.ViewTodo
+					if c.done {
+						view = model.ViewDone
+					}
+					tasks, page, pages := pageOf(data.FilterTasks(model.Filter{View: view}, now), c.page)
+					c.page = page
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.paper), s.Radius(18), s.BorderWidth(1), s.BorderColor(p.border), s.Padding(6, 12, 10)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center)).Children(func() {
+							ui.Row().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Center), s.Gap(7), s.Cursor(s.CursorMove)).OnPointer(c.drag).Children(func() {
+								ui.Box().Style(s.Width(18), s.Height(18)).Draw(func(g *ui.Painter, r ui.Rect) {
+									x, y := r.X, r.Y
+									g.StrokePolyline([][2]float32{{x + 9, y + 4}, {x + 1, y + 2}, {x + 1, y + 14}, {x + 9, y + 16}, {x + 17, y + 14}, {x + 17, y + 2}, {x + 9, y + 4}, {x + 9, y + 16}}, 1.4, p.accent)
+								})
+								ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(p.ink))
+							})
+							ui.Row().Style(s.Background(p.surface), s.Padding(3), s.Radius(99)).Children(func() {
+								for i, label := range []string{fmt.Sprintf("待办 %d", counts.Todo), fmt.Sprintf("已完成 %d", counts.Done)} {
+									selected := (i == 1) == c.done
+									ui.ButtonBase().Label(label).Style(s.Height(25), s.Padding(0, 11), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).OnClick(func() {
+										if !selected {
+											c.done = i == 1
+											c.page = 1
+											c.typing = false
+											c.place()
+											c.bump()
+										}
+									}).Children(func() {
+										fg := p.muted
+										if selected {
+											fg = p.accent
+											ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.Radius(99), s.Background(p.paper), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}, Match: "dock-tab"}))
+										}
+										ui.Text(label).Style(s.FontSize(11.5), s.TextColor(fg), s.FontWeight(s.Semibold))
+									})
+								}
+							})
 						})
-						ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(p.ink))
-					})
-					ui.Row().Style(s.Background(p.surface), s.Padding(3), s.Radius(99)).Children(func() {
-						for i, label := range []string{fmt.Sprintf("待办 %d", counts.Todo), fmt.Sprintf("已完成 %d", counts.Done)} {
-							selected := (i == 1) == c.done
-							ui.ButtonBase().Label(label).Style(s.Height(25), s.Padding(0, 11), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).OnClick(func() {
-								if !selected {
-									c.done = i == 1
-									c.page = 1
-									c.typing = false
-									c.place()
-									c.bump()
-								}
-							}).Children(func() {
-								fg := p.muted
-								if selected {
-									fg = p.accent
-									ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Right(0), s.Radius(99), s.Background(p.paper), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}, Match: "dock-tab"}))
-								}
-								ui.Text(label).Style(s.FontSize(11.5), s.TextColor(fg), s.FontWeight(s.Semibold))
+						if len(tasks) == 0 {
+							msg := "暂无待办"
+							if c.done {
+								msg = "还没有已完成的需求"
+							}
+							ui.Row().Style(s.Width(s.Fill), s.Height(46), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(msg).Style(s.TextColor(p.muted), s.FontSize(12)) })
+						}
+						for _, t := range tasks {
+							c.drawerTask(p, data, t)
+						}
+						if pages > 1 {
+							ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Gap(9)).Children(func() {
+								smallButton("‹", p.muted, s.Transparent, func() {
+									if page > 1 {
+										c.page--
+										c.bump()
+									}
+								})
+								ui.Text(fmt.Sprintf("%d / %d", page, pages)).Style(s.FontSize(11.5), s.TextColor(p.muted))
+								smallButton("›", p.muted, s.Transparent, func() {
+									if page < pages {
+										c.page++
+										c.bump()
+									}
+								})
+							})
+						}
+						if !c.done {
+							ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center)).Children(func() {
+								input := ui.TextInput(c.draft).Placeholder("＋ 速记一条需求，回车保存…").OnSubmit(c.add)
+								input.Style(s.Width(s.Fill), s.Height(33), s.Padding(0, 10), s.FontSize(12), s.TextColor(p.ink), s.Background(p.surface), s.BorderWidth(0), s.Radius(10))
+								input.OnFocus(func(in bool) {
+									c.typing = in
+									if in {
+										c.cancelDelay()
+										if c.drawer != nil {
+											c.drawer.Focus()
+										}
+									} else {
+										c.hover(false)
+									}
+								})
 							})
 						}
 					})
 				})
-				if len(tasks) == 0 {
-					msg := "暂无待办"
-					if c.done {
-						msg = "还没有已完成的需求"
-					}
-					ui.Row().Style(s.Width(s.Fill), s.Height(46), s.Align(s.Center), s.Justify(s.Center)).Children(func() { ui.Text(msg).Style(s.TextColor(p.muted), s.FontSize(12)) })
-				}
-				for _, t := range tasks {
-					c.drawerTask(p, data, t)
-				}
-				if pages > 1 {
-					ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Gap(9)).Children(func() {
-						smallButton("‹", p.muted, s.Transparent, func() {
-							if page > 1 {
-								c.page--
-								c.bump()
-							}
-						})
-						ui.Text(fmt.Sprintf("%d / %d", page, pages)).Style(s.FontSize(11.5), s.TextColor(p.muted))
-						smallButton("›", p.muted, s.Transparent, func() {
-							if page < pages {
-								c.page++
-								c.bump()
-							}
-						})
-					})
-				}
-				if !c.done {
-					ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center)).Children(func() {
-						input := ui.TextInput(c.draft).Placeholder("＋ 速记一条需求，回车保存…").OnSubmit(c.add)
-						input.Style(s.Width(s.Fill), s.Height(33), s.Padding(0, 10), s.FontSize(12), s.TextColor(p.ink), s.Background(p.surface), s.BorderWidth(0), s.Radius(10))
-						input.OnFocus(func(in bool) {
-							c.typing = in
-							if in {
-								c.cancelDelay()
-								if c.drawer != nil {
-									c.drawer.Focus()
-								}
-							} else {
-								c.hover(false)
-							}
-						})
-					})
-				}
 			})
 		})
 	})

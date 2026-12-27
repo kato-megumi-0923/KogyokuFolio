@@ -27,7 +27,7 @@ func demoController() *Controller {
 		}
 		d.Tasks = append(d.Tasks, task)
 	}
-	return &Controller{host: &testHost{d}, revision: ui.NewSignal(0), draft: ui.NewSignal(""), urgent: ui.NewSignal(true), page: 1, active: "0"}
+	return &Controller{host: &testHost{d}, revision: ui.NewSignal(0), draft: ui.NewSignal(""), urgent: ui.NewSignal(true), page: 1, active: "0", drawerShown: ui.NewSignal(true)}
 }
 
 func TestImportPreview(t *testing.T) {
@@ -87,6 +87,36 @@ func TestDrawerPaging(t *testing.T) {
 	tt.Frame()
 	if !c.host.Snapshot().Tasks[0].IsDone() {
 		t.Fatal("抽屉未归档")
+	}
+}
+
+// TestDrawerShowHideAnimation 验证顶部抽屉按显隐信号播放入场 / 退场动画：
+// 收起时不渲染内容，展开后弹簧入场完成显示列表，退场动画结束后卸载内容。
+func TestDrawerShowHideAnimation(t *testing.T) {
+	c := demoController()
+	shown := ui.NewSignal(false)
+	c.drawerShown = shown
+	tt := ui.NewTester(c.drawerView, 368, 364)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if tt.HasExactText("需求 4") {
+		t.Fatal("收起状态不应渲染抽屉列表")
+	}
+	shown.Set(true)
+	tt.Frame()
+	tt.Advance(550 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasExactText("需求 4") {
+		t.Fatal("展开动画结束后应显示抽屉列表", tt.Texts())
+	}
+	shown.Set(false)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if tt.HasExactText("需求 4") {
+		t.Fatal("退场动画结束后应卸载抽屉内容", tt.Texts())
 	}
 }
 

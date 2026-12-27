@@ -37,10 +37,16 @@ type Controller struct {
 	draft                                                    *ui.Signal[string]
 	revision                                                 *ui.Signal[int]
 	urgent                                                   *ui.Signal[bool]
+
+	// 抽屉显隐信号与退场定时器：收起时先播完上收淡出动画，再隐藏浮窗、恢复顶部细条。
+	drawerShown  *ui.Signal[bool]
+	drawerTimer  *time.Timer
+	drawerGen    int
+	drawerHiding bool
 }
 
 func Install(main *mygo.Window, host Host, minimized bool) (*Controller, error) {
-	c := &Controller{main: main, host: host, display: mygo.Screen.PrimaryDisplay(), page: 1, draft: ui.NewSignal(""), revision: ui.NewSignal(0), urgent: ui.NewSignal(false)}
+	c := &Controller{main: main, host: host, display: mygo.Screen.PrimaryDisplay(), page: 1, draft: ui.NewSignal(""), revision: ui.NewSignal(0), urgent: ui.NewSignal(false), drawerShown: ui.NewSignal(false)}
 	icon := bookIcon()
 	_ = main.SetIcon(icon)
 	tray, err := mygo.NewTray(mygo.TrayOptions{ID: "kogyokufolio", Icon: icon, ToolTip: title})
@@ -232,6 +238,11 @@ func (c *Controller) syncDock() {
 	if c.open {
 		return
 	}
+	// 抽屉正在播放收拢退场动画：等它完全收回并隐藏后再露出顶部细条，
+	// 视觉上像抽屉缩回成细条，而不是两扇窗同时闪现。
+	if c.drawerHiding {
+		return
+	}
 	if c.bar == nil {
 		c.bar = c.panel(barWidth, 6, false, c.strip)
 	}
@@ -273,19 +284,59 @@ func (c *Controller) setOpen(open bool) {
 	c.typing = false
 	c.open = open
 	if open {
+		// 若退场动画尚未结束就被重新唤出，取消隐藏并从当前帧继续弹开。
+		c.cancelDrawerHide()
 		c.done = false
 		c.page = 1
 		if c.drawer == nil {
 			c.drawer = c.panel(drawerWidth, 150, true, c.drawerView)
+			if c.drawerShown == nil {
+				c.drawerShown = ui.NewSignal(true)
+			}
 		}
 		c.bump()
 		c.place()
+		if c.drawerShown != nil {
+			c.drawerShown.Set(true)
+		}
 		c.drawer.ShowInactive()
 		c.bar.Hide()
 		c.hover(true)
 	} else if c.drawer != nil {
-		c.drawer.Hide()
+		if c.drawerShown != nil {
+			// 先收起内容（弹簧 / 缓动退场），drawerExitWait 后再真正隐藏窗口；
+			// 若窗口本就不可见（从未展开或已隐藏），直接收信号即可。
+			c.drawerShown.Set(false)
+		}
+		if !c.drawer.IsVisible() {
+			return
+		}
+		c.cancelDrawerHide()
+		c.drawerHiding = true
+		gen := c.drawerGen
+		c.drawerTimer = time.AfterFunc(drawerExitWait, func() {
+			mygo.RunOnMain(func() {
+				if c.stopped || gen != c.drawerGen || c.open || c.drawer == nil {
+					return
+				}
+				c.drawerHiding = false
+				c.drawerTimer = nil
+				c.drawer.Hide()
+				// 抽屉完全收回后再恢复顶部细条或按需隐藏（例如切到主界面 / 全屏避让）。
+				c.syncDock()
+			})
+		})
 	}
+}
+
+// cancelDrawerHide 取消尚未触发的抽屉隐藏定时器，用于展开打断退场。
+func (c *Controller) cancelDrawerHide() {
+	c.drawerGen++
+	if c.drawerTimer != nil {
+		c.drawerTimer.Stop()
+		c.drawerTimer = nil
+	}
+	c.drawerHiding = false
 }
 
 func (c *Controller) cancelDelay() {
