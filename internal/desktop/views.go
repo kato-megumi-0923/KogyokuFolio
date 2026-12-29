@@ -101,6 +101,7 @@ func (c *Controller) drawerContent() {
 						ui.Image(icons.Bitmap(data.Settings.AppIcon)).Style(s.Width(24), s.Height(24), s.NoShrink(true))
 						ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(p.ink))
 					})
+					c.reminderBadge(p)
 					ui.Row().Style(s.Background(p.surface), s.Padding(3), s.Radius(99)).Children(func() {
 						for i, label := range []string{fmt.Sprintf("待办 %d", counts.Todo), fmt.Sprintf("已完成 %d", counts.Done)} {
 							selected := (i == 1) == c.done
@@ -321,38 +322,5 @@ func (c *Controller) drawerTask(p colors, d *model.Data, t model.Task) {
 				}
 			})
 		}
-	})
-}
-
-func (c *Controller) reminder() {
-	glass := ui.Current().Vibrancy()
-	ui.Dynamic(func() {
-		c.reminderRevision.Get()
-		data := c.host.Snapshot()
-		task, ok := data.TaskByID(c.active)
-		if !ok || task.DueAt == nil {
-			return
-		}
-		t := task.Clone()
-		p := floatingColors(data.Settings.Theme == model.ThemeDark, glass.Get())
-		ui.Row().Key(t.ID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.paper), s.BorderWidth(1), s.BorderColor(p.border), s.Radius(18), s.Padding(14, 12), s.Gap(12), ui.Animate(enter), s.Enter(s.Opacity(0), s.Translate(0, 10))).Children(func() {
-			ui.Box().Style(s.Width(4), s.Height(s.Fill)).Draw(func(g *ui.Painter, r ui.Rect) {
-				g.FillGradient(r, ui.LinearGradient{From: s.Hex("#bd354b"), To: s.Hex("#f27b8e"), Angle: 90}, 2)
-			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(7)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					ui.Text(title+" · 需求到点提醒").Style(s.FontSize(12), s.TextColor(p.accent), s.FontWeight(s.Semibold), s.Grow(1))
-					ui.Text(time.UnixMilli(*t.DueAt).Format("01/02 15:04")).Style(s.FontSize(11), s.TextColor(p.muted))
-				})
-				ui.Text(t.Title).Style(s.Width(s.Fill), s.MaxLines(2), s.Ellipsis("…"), s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(p.ink))
-				ui.Text(data.ProjectName(t.ProjectID)+"  ·  "+t.Type.Label()).Style(s.SingleLine(true), s.TextColor(p.muted), s.FontSize(11.5))
-				ui.Box().Style(s.Grow(1))
-				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Justify(s.SpaceBetween)).Children(func() {
-					smallButton("已完成", s.Hex("#ffffff"), s.Hex("#ae2e43"), func() { c.act(t.ID, complete) })
-					smallButton(fmt.Sprintf("%d 分钟后再提醒", data.Settings.SnoozeMinutes), p.accent, p.soft, func() { c.act(t.ID, snooze) })
-					smallButton("知道了", p.muted, p.surface, func() { c.act(t.ID, dismiss) })
-				})
-			})
-		})
 	})
 }

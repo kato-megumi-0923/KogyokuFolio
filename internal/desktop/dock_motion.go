@@ -83,6 +83,19 @@ func (c *Controller) drawerView() {
 	travel := ui.NewAnimated(initial, dockExpand)
 	depth := ui.NewAnimated(float32(c.targetHeight()), dockResize)
 	c.travel, c.depth = travel, depth
+	a := &c.island
+	a.lift = ui.NewAnimated(0, ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: .08}})
+	a.reveal = ui.NewAnimated(0, ui.Animation{Spring: ui.SpringOptions{Duration: 320 * time.Millisecond, Bounce: .09}})
+	a.height = ui.NewAnimated(float32(a.panelHeight()), dockResize)
+	// 初次到期时窗口可能刚创建，等 MyGo 挂载完再接手之前排队的提醒。
+	ctx.Post(c.resumeReminder)
+	// 弹簧最后几帧可能落在同一个整数像素内，MyGo 无需再次呈现，
+	// 因此原生边界的收紧不能只依赖最后一次 AfterFrame。
+	ui.Watch(a.settled, func(rest, prev bool) {
+		if rest && !prev {
+			ctx.Post(c.finishDockMotion)
+		}
+	})
 	ui.Watch(shown.Get, func(open, _ bool) {
 		if c.host.Snapshot().Settings.Motion == "off" {
 			if open {
@@ -123,12 +136,20 @@ func (c *Controller) drawerView() {
 		if size.Get().Width < drawerWidth-1 {
 			x = 0
 		}
-		return dockFrame(travel.Get(), depth.Get(), x)
+		r := dockFrame(travel.Get(), depth.Get(), x)
+		if lift := a.lift.Get(); lift > 0 {
+			w := int(math.Round(float64(size.Get().Width)))
+			r = c.islandFrame(r, w, lift, a.reveal.Get(), a.height.Get())
+			if a.floating {
+				r.Y = 0
+			}
+		}
+		return r
 	}
 	hot := ui.NewSignal(false)
 	panel := ui.Column().Label("顶部抽屉").Style(s.Position(s.Absolute), s.Top(0), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
 		r := frame()
-		p := travel.Get()
+		p := max(travel.Get(), min(1, a.lift.Get()))
 		bg := dockBarColor(c.dockMood.Get(), flashDone.Get(), hot.Get())
 		pref := ctx.Preferences()
 		pal := floatingColors(c.host.Snapshot().Settings.Theme == model.ThemeDark, false)
@@ -137,7 +158,8 @@ func (c *Controller) drawerView() {
 			paper = paper.Alpha(.94)
 		}
 		radius := float32(6) + (drawerRadius-6)*p
-		return s.Of(s.Left(r.X), s.Width(r.Width), s.Height(r.Height), s.Radius(0, 0, radius, radius), s.Background(bg.Mix(paper, min(1, p*2.2))))
+		top := min(1, max(0, a.lift.Get())) * drawerRadius
+		return s.Of(s.Top(r.Y), s.Left(r.X), s.Width(r.Width), s.Height(r.Height), s.Radius(top, top, radius, radius), s.Background(bg.Mix(paper, min(1, p*2.2))))
 	})).OnHover(func(in bool) { hot.Set(in); c.hover(in) })
 	panel.Children(func() {
 		ui.Show(func() bool { return shown.Get() || !travel.Settled() || travel.Get() > 0 }, func() {
@@ -162,7 +184,8 @@ func (c *Controller) drawerView() {
 				return s.Of(s.Opacity(travel.Get()), s.BorderColor(floatingColors(c.host.Snapshot().Settings.Theme == model.ThemeDark, false).border))
 			}))
 		})
-		ui.Show(func() bool { return travel.Get() == 0 && !shown.Get() }, func() {
+		ui.Show(func() bool { return a.lift.Get() > 0 }, func() { c.islandView(frame) })
+		ui.Show(func() bool { return travel.Get() == 0 && !shown.Get() && a.lift.Get() <= 0 }, func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative), s.Cursor(s.CursorMove)).OnPointer(c.drag).Children(func() {
 				ui.Show(func() bool { return dockBreathing(c.dockMood.Get(), flashDone.Get()) }, func() {
 					pulse := ui.Loop(2800*time.Millisecond, ui.Bounce(ui.EaseInOut))
@@ -175,25 +198,35 @@ func (c *Controller) drawerView() {
 		})
 	})
 	ui.AfterFrame(func() {
-		if c.drawer == nil || c.stopped || c.dragging || !c.visible || c.blocked {
+		if c.drawer == nil || c.stopped || c.dragging || c.blocked || !c.drawer.IsVisible() {
 			return
 		}
 		r := frame()
-		if !travel.Settled() || !depth.Settled() {
+		if !travel.Settled() || !depth.Settled() || !a.settled() {
 			c.setRegion(r)
 			return
 		}
 		c.setRegion(mygo.Rectangle{})
-		if sz := size.Get(); math.Abs(float64(sz.Width)-float64(r.Width)) > .75 || math.Abs(float64(sz.Height)-float64(r.Height)) > .75 {
+		if sz := size.Get(); !c.visible && !a.showing() || math.Abs(float64(sz.Width)-float64(r.Width)) > .75 || math.Abs(float64(sz.Height)-float64(r.Height+r.Y)) > .75 {
 			// 改原生尺寸会触发同步重绘，等当前帧提交完再收紧边界。
-			ctx.Post(func() {
-				if !c.stopped && !c.dragging && travel.Settled() && depth.Settled() {
-					c.place()
-				}
-			})
+			ctx.Post(c.finishDockMotion)
 			return
 		}
 	})
+}
+
+func (c *Controller) finishDockMotion() {
+	a := &c.island
+	if c.drawer == nil || c.stopped || c.dragging || c.blocked || !c.travel.Settled() || !c.depth.Settled() || !a.settled() {
+		return
+	}
+	if !c.visible && !a.showing() && !a.pending {
+		c.drawer.Hide()
+		return
+	}
+	a.floating = a.phase != islandIdle
+	c.place()
+	c.setRegion(mygo.Rectangle{})
 }
 
 func (c *Controller) scrollPage(ev ui.ScrollEvent, pages int) bool {
@@ -216,7 +249,9 @@ func (c *Controller) scrollPage(ev ui.ScrollEvent, pages int) bool {
 	if ev.DY < 0 {
 		delta = -1
 	}
-	if next := max(1, min(pages, c.page+delta)); next != c.page {
+	if c.island.phase == islandExpanded {
+		c.changeReminderPage(delta)
+	} else if next := max(1, min(pages, c.page+delta)); next != c.page {
 		c.changePage(next)
 	}
 	return true

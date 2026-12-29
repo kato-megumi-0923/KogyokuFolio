@@ -64,16 +64,31 @@ func (c *Controller) refreshDisplay() {
 	c.tick()
 }
 
-func (c *Controller) syncDock() {
-	if !c.visible || c.blocked {
+func (c *Controller) setDockVisible(visible bool) {
+	if c.visible != visible {
+		c.visible = visible
+		// 提醒面板只在常驻横条可见时提供「查看待办」入口。
+		c.reminderRevision.Update(func(n int) int { return n + 1 })
+	}
+}
+
+func (c *Controller) syncDock(due bool) {
+	if !c.visible && c.drawerShown.Peek() {
+		c.dragging = false
+		c.setOpen(false)
+	}
+	if c.blocked || (!c.visible && !due && !c.island.showing() && !c.island.saving) {
 		c.dockOptions.closePopovers()
 		c.clearChecks()
 		if c.drawer != nil && c.drawer.IsVisible() {
+			c.island.reset()
 			c.cancelDelay()
 			c.dragging, c.typing = false, false
 			c.waitForLeave = false
 			c.clearDeleteConfirm()
-			c.dockCtx.Blur()
+			if c.dockCtx != nil {
+				c.dockCtx.Blur()
+			}
 			c.drawer.Hide()
 			c.drawerShown.Set(false)
 			if c.travel != nil {
@@ -85,7 +100,7 @@ func (c *Controller) syncDock() {
 		return
 	}
 	if c.drawer == nil {
-		c.drawer = c.panel(barWidth, barHeight, true, c.drawerView)
+		c.drawer = c.newDock()
 	}
 	if !c.drawer.IsVisible() {
 		c.place()
@@ -126,13 +141,17 @@ func (c *Controller) place() {
 			}
 			r = c.dockRect(drawerWidth, h)
 		}
+		if c.island.showing() {
+			w, h := c.island.extent()
+			r = c.dockRect(max(r.Width, w), max(r.Height, h))
+			if c.island.floating {
+				r.Y += islandGap
+				r.Height -= islandGap
+			}
+		}
 		if c.drawer.Bounds() != r {
 			c.drawer.SetBounds(r)
 		}
-	}
-	if c.notice != nil {
-		r := c.display.WorkArea
-		c.notice.SetPosition(r.X+r.Width-344-16, r.Y+r.Height-172-16)
 	}
 }
 
@@ -141,7 +160,7 @@ func (c *Controller) setOpen(open bool) {
 	if c.drawerShown.Peek() == open || c.dragging || c.stopped {
 		return
 	}
-	if open && (!c.visible || c.blocked) {
+	if open && (!c.visible || c.blocked || c.island.showing()) {
 		return
 	}
 	if !open {
@@ -164,6 +183,9 @@ func (c *Controller) setOpen(open bool) {
 		}
 	}
 	c.drawerShown.Set(open)
+	if !open {
+		c.resumeReminder()
+	}
 	if open {
 		c.place()
 	}
@@ -176,15 +198,25 @@ func (c *Controller) cancelDelay() {
 	}
 }
 
+func (c *Controller) canHoverDock() bool {
+	return c.visible && !c.stopped && !c.blocked && c.dockCtx != nil &&
+		!c.dragging && !c.typing && !c.dockOptions.menuOpen() &&
+		(c.pinDrag == nil || !c.pinDrag.active.Peek())
+}
+
 func (c *Controller) hover(in bool) {
 	c.cancelDelay()
+	if !c.drawerShown.Peek() && c.island.showing() {
+		c.islandHover(in)
+		return
+	}
 	if !in {
 		c.waitForLeave = false
 	}
 	if c.waitForLeave {
 		return
 	}
-	if c.stopped || c.dragging || c.typing || in == c.drawerShown.Peek() || !c.visible || c.blocked || c.dockCtx == nil {
+	if !c.canHoverDock() || in == c.drawerShown.Peek() {
 		return
 	}
 	if in && c.travel != nil && c.travel.Peek() > 0 {
@@ -197,7 +229,7 @@ func (c *Controller) hover(in bool) {
 	}
 	c.cancelHover = c.dockCtx.After(delay, func() {
 		c.cancelHover = nil
-		if !c.stopped && c.visible && !c.blocked && !c.dragging && !c.typing && c.inside() == in {
+		if c.canHoverDock() && c.inside() == in {
 			c.setOpen(in)
 		}
 	})
@@ -260,6 +292,10 @@ func (c *Controller) drag(ev ui.PointerEvent) {
 			c.host.Commit(d)
 		}
 		c.place()
+		if c.island.pending && !c.drawerShown.Peek() {
+			c.resumeReminder()
+			return
+		}
 		if ev.Kind == ui.PointerRelease && !c.moved && !c.drawerShown.Peek() && c.inside() {
 			c.setOpen(true)
 			return

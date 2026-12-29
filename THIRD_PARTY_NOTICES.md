@@ -1,12 +1,13 @@
 # 顶部浮窗参考项目
 
-悬停交互和连续变形参考 [NotchTodo](https://github.com/Gaojiajun141319/NotchTodo)（`374ad4d`），前台窗口与 Shell 全屏通知的处理参考 [TaskIsland](https://github.com/Riekie3/Dynamic-Island-To-Do-List)（`1ee6310`）。本程序通过 Go 和 MyGo 实现，未引入参考项目的字体、图标或运行时。
+顶部提醒灵动岛的悬浮间距与弹簧动画参考 [dynamic-island-for-windows](https://github.com/jatinkeswani/dynamic-island-for-windows)（`539ddfc`）；悬停交互和连续变形参考 [NotchTodo](https://github.com/Gaojiajun141319/NotchTodo)（`374ad4d`）；提醒排队、前台窗口与 Shell 全屏通知的处理参考 [TaskIsland](https://github.com/Riekie3/Dynamic-Island-To-Do-List)（`1ee6310`）。本程序通过 Go 和 MyGo 实现，未引入参考项目的字体、图标或运行时。
 
-两个项目均采用以下 MIT 许可，各自的版权声明如下：
+三个项目均采用以下 MIT 许可，各自的版权声明如下：
 
 ```text
 MIT License
 
+dynamic-island-for-windows: Copyright (c) 2026 Jatin Keswani
 NotchTodo: Copyright (c) 2026 JiajunBaobao
 TaskIsland: Copyright (c) 2026 RieSources (https://rie-sources.com)
 

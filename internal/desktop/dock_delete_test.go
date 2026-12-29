@@ -219,10 +219,11 @@ func TestDockDeleteCommitsThroughHostAndClampsLastPage(t *testing.T) {
 	if _, ok := data.TaskByID("0"); ok || len(data.Tasks) != before-2 {
 		t.Fatalf("第二次删除未生效：tasks=%d", len(data.Tasks))
 	}
-	next := nextReminder(data, c.active, time.Now(), false)
-	if next == "" || next == c.active {
-		t.Fatalf("删除当前提醒任务后应切到下一条：active=%q next=%q", c.active, next)
+	queue := reminderIDs(data, time.Now(), false)
+	if len(queue) == 0 || queue[0] == "0" {
+		t.Fatalf("删除当前提醒任务后应切到下一条：%v", queue)
 	}
+	next := queue[0]
 	if _, ok := data.TaskByID(next); !ok {
 		t.Fatalf("下一条提醒任务应存在：next=%q", next)
 	}

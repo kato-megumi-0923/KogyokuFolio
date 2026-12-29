@@ -45,26 +45,6 @@ func reminderSchedule(data *model.Data, now time.Time) (urgent bool, wake time.D
 	return urgent, wake
 }
 
-func nextReminder(data *model.Data, active string, now time.Time, blocked bool) string {
-	if blocked {
-		return ""
-	}
-	if t, ok := data.TaskByID(active); ok && t.NeedsReminder(now) {
-		return active
-	}
-	var first *model.Task
-	for i := range data.Tasks {
-		t := &data.Tasks[i]
-		if t.NeedsReminder(now) && (first == nil || model.TodoLess(*t, *first)) {
-			first = t
-		}
-	}
-	if first != nil {
-		return first.ID
-	}
-	return ""
-}
-
 type action uint8
 
 const (
@@ -77,14 +57,18 @@ const (
 
 func applyAction(data *model.Data, id string, act action, now time.Time) bool {
 	t, ok := data.TaskByID(id)
-	if !ok || t.IsDone() != (act == reopen) {
+	return ok && applyTaskAction(t, act, now, data.Settings.SnoozeMinutes)
+}
+
+func applyTaskAction(t *model.Task, act action, now time.Time, minutes int) bool {
+	if t.IsDone() != (act == reopen) {
 		return false
 	}
 	switch act {
 	case complete:
 		t.MarkDone(now)
 	case snooze:
-		t.SetDue(now.Add(time.Duration(data.Settings.SnoozeMinutes) * time.Minute))
+		t.SetDue(now.Add(time.Duration(minutes) * time.Minute))
 	case dismiss:
 		t.Reminded = true
 	case reopen:

@@ -353,6 +353,9 @@ func (q *quickCapture) dismiss(restore bool) {
 		}
 	}
 	q.prevFocus = 0
+	if q.ctrl != nil && q.ctrl.island.pending {
+		q.ctrl.resumeReminder()
+	}
 }
 
 // handleBlur 处理面板失焦：用户点到了别的窗口，只收起面板，不抢回焦点。

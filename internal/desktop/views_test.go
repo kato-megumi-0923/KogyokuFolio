@@ -27,7 +27,7 @@ func demoController() *Controller {
 		}
 		d.Tasks = append(d.Tasks, task)
 	}
-	return &Controller{host: &testHost{d}, revision: ui.NewSignal(0), reminderRevision: ui.NewSignal(0), draft: ui.NewSignal(""), urgent: ui.NewSignal(true), page: 1, active: "0", drawerShown: ui.NewSignal(true)}
+	return &Controller{host: &testHost{d}, revision: ui.NewSignal(0), reminderRevision: ui.NewSignal(0), draft: ui.NewSignal(""), urgent: ui.NewSignal(true), page: 1, drawerShown: ui.NewSignal(true)}
 }
 
 func TestImportPreview(t *testing.T) {
@@ -152,12 +152,18 @@ func TestDrawerPinSortsFirst(t *testing.T) {
 }
 
 func TestReminderActions(t *testing.T) {
-	for _, label := range []string{"知道了", "已完成", "10 分钟后再提醒"} {
+	for _, label := range []string{"知道了", "完成 需求 0", "推迟 需求 0"} {
 		c := demoController()
-		tt := ui.NewTester(c.reminder, 344, 172)
+		c.drawerShown.Set(false)
+		c.host.Snapshot().Tasks = c.host.Snapshot().Tasks[:1]
+		tt := ui.NewTester(c.drawerView, drawerWidth, 180)
+		c.syncReminders([]string{"0"})
+		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		if r, ok := tt.Find(label); !ok || r.X+r.W > 344 || r.Y+r.H > 172 {
+		tt.Advance(time.Second)
+		tt.Frame()
+		if r, ok := tt.Find(label); !ok || r.X+r.W > drawerWidth || r.Y+r.H > 116+islandGap {
 			t.Fatal(label, r, tt.Texts())
 		}
 		if err := tt.Click(label); err != nil {

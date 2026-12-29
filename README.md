@@ -2,7 +2,7 @@
 
 与「小玉工具箱（KogyokuBox）」同系列的 Windows 轻量级桌面**需求管理 + 到点提醒**工具。
 
-基于 **Go + MyGo + CrychicUI** 原生实现，编译为无黑框单文件 `.exe`，不依赖浏览器内核，低内存常驻。支持主窗口、屏幕顶部液态玻璃抽屉、系统托盘、全局速记与右下角到点提醒卡片等多种形态，纯本地存储、不联网上传数据。
+基于 **Go + MyGo + CrychicUI** 原生实现，编译为无黑框单文件 `.exe`，不依赖浏览器内核，低内存常驻。支持主窗口、屏幕顶部液态玻璃抽屉、系统托盘、全局速记与顶部灵动岛到点提醒等多种形态，纯本地存储、不联网上传数据。
 
 ## 功能特性
 
@@ -20,11 +20,12 @@
 - **自由拖动**：细条和抽屉标题栏均可沿屏幕顶边水平拖动，自动记忆位置。
 - **轻量操作**：「待办 / 已完成」分段切换（每页固定 5 条，支持滚轮翻页），支持原地编辑标题、图钉置顶、快捷推迟、单步撤销和二次确认删除，底部可直接速记。
 
-### 到点提醒与全屏防打扰
-- **右下角提醒卡片**：不抢占当前前台输入焦点，展示需求标题、项目和类型，提供「已完成」「稍后再提醒」「知道了」三个动作。
+### 顶部灵动岛提醒与防打扰
+- **顶部单窗灵动岛**：到点提醒与顶部抽屉复用同一个 MyGo 窗口，不抢占当前前台输入焦点。提醒从顶边细条浮出为悬浮胶囊（小玉、标题，多条时带 `+N`），再展开为 `368 DIP` 宽的液态玻璃面板；展开后 `8` 秒无人操作自动收成悬浮胶囊（不写已提醒），鼠标悬停即可恢复。胶囊和面板距屏幕顶边 `8 DIP`。
+- **逐条处理**：每条提醒都可「完成」、「推迟」（默认时长，或直接选 `5 / 10 / 15 / 30` 分钟）或「知道了」；多条提醒每页 `5` 条，支持翻页逐条处理以及「全部推迟」「全部知道了」。
+- **不打断抽屉**：普通抽屉正在展开或输入时，提醒先以数量角标提示，待抽屉收起后再展示；即使主窗口打开或常驻顶部横条关闭，到点仍会临时显示顶部提醒。
 - **提示音与贪睡**：内置柔和双音提示（可静音、可试听），默认推迟时长可选 `5 / 10 / 15 / 30` 分钟。
-- **防打扰**：检测到全屏游戏或全屏视频时自动隐藏细条、抽屉并延后提醒，退出全屏后补提醒；锁屏/休眠唤醒后自动补提醒错过的任务。
-- **勿扰模式**：托盘菜单一键静音并暂停弹窗。
+- **防打扰与补提醒**：检测到全屏游戏或全屏视频时自动隐藏细条、抽屉并延后提醒，退出全屏后补提醒；勿扰模式（托盘一键静音并暂停提醒）解除后、锁屏/休眠唤醒后或软件重启后，也会补提醒错过的任务。
 
 ### 批量导入（Excel / CSV / Markdown / TXT）
 - **入口**：主界面「导入 Excel / 文档」按钮，或直接把文件拖进主窗口。
@@ -98,6 +99,7 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o build/小玉云笈.exe ./cm
 | 单步撤销（完成、置顶、删除等） | `Ctrl + Z`（编辑文字时优先文本撤销） |
 | 备注保存 | 停顿 `600ms` 自动保存，`Ctrl + Enter` 立即保存 |
 | 抽屉速记草稿保留收起 | `Esc` |
+| 提醒灵动岛收成胶囊后恢复 | 鼠标悬停胶囊（`8` 秒无操作自动收拢，不记为已提醒） |
 
 ## 目录结构
 
@@ -108,7 +110,7 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o build/小玉云笈.exe ./cm
 │   ├── model/              # 任务、项目、版本、工作流与设置模型及排序逻辑
 │   ├── store/              # JSON 原子持久化、自动备份与快照恢复
 │   ├── importer/           # xlsx / csv / md / txt 解析、表头映射与增量对比
-│   ├── desktop/            # Windows 原生托盘、顶部贴边抽屉、速记浮窗、提醒与全屏检测
+│   ├── desktop/            # Windows 原生托盘、顶部贴边抽屉、顶部灵动岛提醒、速记浮窗与全屏检测
 │   └── ui/                 # 主窗口各页面、详情、历史、规划、发布与恢复界面
 ├── prototype/index.html    # 交互与视觉原型
 ├── DESIGN.md               # 项目需求与架构设计文档
@@ -120,4 +122,4 @@ go build -trimpath -ldflags "-H=windowsgui -s -w" -o build/小玉云笈.exe ./cm
 - [MyGo](https://github.com/egoist/mygo) — 原生桌面窗口与 UI 框架
 - [CrychicUI](https://github.com/ELY-Open-Source/CrychicUI) — UI 组件与动效（本应用默认关闭组件音效，仅保留提醒提示音）
 - [excelize](https://github.com/xuri/excelize) — Excel `.xlsx` 解析
-- 顶部浮窗悬停交互与连续变形参考 [NotchTodo](https://github.com/Gaojiajun141319/NotchTodo)，前台窗口与全屏通知处理参考 [TaskIsland](https://github.com/Riekie3/Dynamic-Island-To-Do-List)（均为 MIT 许可，完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+- 顶部灵动岛的悬浮间距与分轴连续变形参考 [dynamic-island-for-windows](https://github.com/jatinkeswani/dynamic-island-for-windows)（`539ddfc`）；顶部浮窗悬停交互与连续变形参考 [NotchTodo](https://github.com/Gaojiajun141319/NotchTodo)，前台窗口与全屏通知处理参考 [TaskIsland](https://github.com/Riekie3/Dynamic-Island-To-Do-List)（均为 MIT 许可，完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。

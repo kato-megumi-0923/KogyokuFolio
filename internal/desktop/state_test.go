@@ -29,19 +29,19 @@ func TestWakeAndSnooze(t *testing.T) {
 		t.SetDue(now.Add(-time.Hour))
 		d.Tasks = append(d.Tasks, t)
 	}
-	if nextReminder(d, "", now, true) != "" || nextReminder(d, "", now, false) != "b" {
+	if ids := reminderIDs(d, now, false); len(reminderIDs(d, now, true)) != 0 || len(ids) != 2 || ids[0] != "b" {
 		t.Fatal("全屏退出后应补提醒")
 	}
 	applyAction(d, "b", snooze, now)
-	if nextReminder(d, "", now, false) != "a" {
+	if ids := reminderIDs(d, now, false); len(ids) != 1 || ids[0] != "a" {
 		t.Fatal("推迟后应顺序提醒")
 	}
 	applyAction(d, "a", dismiss, now)
-	if nextReminder(d, "", now.Add(14*time.Minute), false) != "" || nextReminder(d, "", now.Add(15*time.Minute), false) != "b" {
+	if ids := reminderIDs(d, now.Add(15*time.Minute), false); len(reminderIDs(d, now.Add(14*time.Minute), false)) != 0 || len(ids) != 1 || ids[0] != "b" {
 		t.Fatal("推迟时间错误")
 	}
 	applyAction(d, "b", complete, now)
-	if nextReminder(d, "b", now.Add(time.Hour), false) != "" || applyAction(d, "b", snooze, now) {
+	if len(reminderIDs(d, now.Add(time.Hour), false)) != 0 || applyAction(d, "b", snooze, now) {
 		t.Fatal("不应操作已完成任务")
 	}
 	if !applyAction(d, "b", reopen, now) || d.Validate() != nil {

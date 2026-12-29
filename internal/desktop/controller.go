@@ -21,7 +21,8 @@ type Host interface {
 
 type Controller struct {
 	host                                               Host
-	main, drawer, notice                               *mygo.Window
+	main, drawer                                       *mygo.Window
+	island                                             reminderIsland
 	tray                                               *mygo.Tray
 	display                                            mygo.Display
 	visible, typing, dragging, blocked, quiet, stopped bool
@@ -30,7 +31,6 @@ type Controller struct {
 	watchingFullscreen                                 bool
 	page                                               int
 	done                                               bool
-	active                                             string
 	draft                                              *ui.Signal[string]
 	revision                                           *ui.Signal[int]
 	reminderRevision                                   *ui.Signal[int]
@@ -102,6 +102,7 @@ func Install(main *mygo.Window, host Host, minimized bool) (*Controller, error) 
 		if !c.stopped {
 			c.stopped = true
 			c.stopQuickKey()
+			c.island.cancelTimer()
 			c.cancelDelay()
 			for _, off := range unsubscribe {
 				off()
@@ -125,7 +126,7 @@ func (c *Controller) Show() {
 	if c.stopped {
 		return
 	}
-	c.visible = false
+	c.setDockVisible(false)
 	c.tick()
 	if c.main.IsMinimized() {
 		c.main.Restore()
@@ -137,7 +138,7 @@ func (c *Controller) Show() {
 func (c *Controller) hide() {
 	c.main.Hide()
 	settings := c.host.Snapshot().Settings
-	c.visible = settings.DockOnClose && settings.DockVisible
+	c.setDockVisible(settings.DockOnClose && settings.DockVisible)
 	c.tick()
 }
 
@@ -158,7 +159,7 @@ func (c *Controller) menu() *mygo.Menu {
 			d := c.host.Snapshot().Clone()
 			d.Settings.DockVisible = !c.visible
 			if c.host.Commit(d) {
-				c.visible = d.Settings.DockVisible
+				c.setDockVisible(d.Settings.DockVisible)
 				c.tick()
 			}
 		}),
@@ -189,9 +190,9 @@ func (c *Controller) tick() {
 		c.quick.dismiss(false)
 	}
 	urgent, wake := reminderSchedule(data, now)
-	next := nextReminder(data, c.active, now, c.blocked || c.quiet)
+	queue := reminderIDs(data, now, c.blocked || c.quiet)
 	// 只在浮窗或提醒需要避让时兜底检查未发 Shell 通知的无边框窗口。
-	if data.Settings.FullscreenSuppress && (c.visible || next != "" || c.blocked) {
+	if data.Settings.FullscreenSuppress && (c.visible || len(queue) > 0 || c.blocked) {
 		interval := 3 * time.Second
 		if !c.watchingFullscreen {
 			interval = time.Second
@@ -207,24 +208,8 @@ func (c *Controller) tick() {
 	}
 	c.urgent.Set(urgent)
 	c.syncDockMood(data, now)
-	c.syncDock()
-	if next == c.active {
-		return
-	}
-	c.active = next
-	if next == "" {
-		if c.notice != nil {
-			c.notice.Hide()
-		}
-		return
-	}
-	if c.notice == nil {
-		c.notice = c.panel(344, 172, false, c.reminder)
-	}
-	c.place()
-	c.reminderRevision.Update(func(n int) int { return n + 1 })
-	c.notice.ShowInactive()
-	if !data.Settings.Muted {
+	c.syncDock(len(queue) > 0)
+	if c.syncReminders(queue) && !data.Settings.Muted {
 		PlayChime()
 	}
 }
@@ -240,35 +225,27 @@ func (c *Controller) Changed() {
 	c.tick()
 }
 
-func (c *Controller) panel(w, h int, focus bool, view func()) *mygo.Window {
+func (c *Controller) newDock() *mygo.Window {
 	content := func() {
 		ctx := ui.Current()
 		ui.Effect(func() { c.revision.Get(); ApplyMotion(ctx, c.host.Snapshot().Settings.Motion) })
-		view()
+		c.drawerView()
 	}
-	opts := mygo.WindowOptions{Title: title, Panel: true, Hidden: true, Width: w, Height: h, Frameless: true, Transparent: true, DisableResize: true, DisableMinimize: true, DisableMaximize: true, DisableFocus: !focus, SkipTaskbar: true, AlwaysOnTop: true, DisableShadow: true, BackgroundColor: "transparent", Content: ui.View(content)}
-	if !focus {
-		opts.Vibrancy = mygo.VibrancySidebar
-		opts.CornerRadius = 18
-	}
+	opts := mygo.WindowOptions{Title: title, Panel: true, Hidden: true, Width: barWidth, Height: barHeight, Frameless: true, Transparent: true, DisableResize: true, DisableMinimize: true, DisableMaximize: true, SkipTaskbar: true, AlwaysOnTop: true, DisableShadow: true, BackgroundColor: "transparent", Content: ui.View(content)}
 	win := mygo.NewWindow(opts)
-	if focus {
-		protectFocus(win.NativeHandle())
-		win.OnBlur(func() {
-			c.previousFocus = 0
-			if c.dockCtx != nil {
-				c.dockCtx.Blur()
-			}
-			c.typing = false
-			c.hover(c.inside())
-		})
-	}
+	protectFocus(win.NativeHandle())
+	win.OnBlur(func() {
+		c.previousFocus = 0
+		if c.dockCtx != nil {
+			c.dockCtx.Blur()
+		}
+		c.typing = false
+		c.hover(c.inside())
+	})
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !e.Quitting {
 			e.PreventDefault()
-			if focus {
-				c.setOpen(false)
-			}
+			c.setOpen(false)
 		}
 	})
 	return win
