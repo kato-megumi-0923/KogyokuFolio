@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"kogyokufolio/internal/model"
 )
@@ -25,6 +26,11 @@ const (
 type Store struct {
 	mu   sync.Mutex
 	path string
+
+	// dailyDay 记录本实例已完成每日自动备份的本地日期（YYYY-MM-DD），受 mu 保护。
+	dailyDay string
+	// now 为可替换时钟（测试用），nil 时使用 time.Now，受 mu 保护。
+	now func() time.Time
 }
 
 // New 创建一个指向指定数据文件路径的 Store；文件不存在时在首次 Load 时写入默认数据。
@@ -131,6 +137,11 @@ func (s *Store) loadLocked() (*model.Data, error) {
 
 // Save 校验数据后原子写入数据文件；校验或写入失败时原数据文件保持不变。
 // 传入的 data 不会被修改。
+//
+// 数据安全约定：
+//   - 每个自然日首次覆盖磁盘上的有效数据前，先把原磁盘数据备份到同目录 backups/（保留 14 天）；
+//   - 磁盘上现有数据文件损坏或无法读取时拒绝覆盖，原文件保持不变；
+//   - 每日备份写入失败时放弃本次保存，避免在没有备份的情况下覆盖原数据。
 func (s *Store) Save(data *model.Data) error {
 	if s == nil || s.path == "" {
 		return errors.New("数据文件路径为空")
@@ -151,6 +162,9 @@ func (s *Store) saveLocked(data *model.Data) error {
 	raw, err := marshalData(data)
 	if err != nil {
 		return fmt.Errorf("数据校验失败，未写入文件: %w", err)
+	}
+	if err := s.prepareBeforeSaveLocked(); err != nil {
+		return err
 	}
 	if err := WriteFileAtomic(s.path, raw); err != nil {
 		return fmt.Errorf("写入数据文件 %s 失败: %w", s.path, err)

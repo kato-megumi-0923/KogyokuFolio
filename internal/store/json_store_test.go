@@ -37,6 +37,7 @@ func sampleData() *model.Data {
 		SnoozeMinutes:      30,
 		AutoStart:          true,
 		FullscreenSuppress: false,
+		AppIcon:            model.IconFluent,
 	}
 	d.Projects = append(d.Projects, model.Project{ID: "custom", Name: "自定义项目", Color: "#8a5c12"})
 
@@ -141,7 +142,8 @@ func TestLoadFirstRunCreatesDefaultDataFile(t *testing.T) {
 	if !ok {
 		t.Fatalf("settings 不是对象: %#v", decoded["settings"])
 	}
-	if settings["theme"] != "light" || settings["page_size"] != float64(10) || settings["dock_x_ratio"] != 0.5 {
+	if settings["theme"] != "light" || settings["page_size"] != float64(10) ||
+		settings["dock_x_ratio"] != 0.5 || settings["app_icon"] != string(model.IconMascot) {
 		t.Errorf("默认设置关键字段不符: %#v", settings)
 	}
 	projects, ok := decoded["projects"].([]any)
@@ -199,7 +201,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		rawSettings["dock_visible"] != false || rawSettings["dock_on_close"] != false ||
 		rawSettings["dock_x_ratio"] != 0.25 || rawSettings["hover_delay_ms"] != float64(250) ||
 		rawSettings["muted"] != true || rawSettings["snooze_minutes"] != float64(30) ||
-		rawSettings["auto_start"] != true || rawSettings["fullscreen_suppress"] != false {
+		rawSettings["auto_start"] != true || rawSettings["fullscreen_suppress"] != false ||
+		rawSettings["app_icon"] != string(model.IconFluent) {
 		t.Errorf("settings 序列化结果不符: %#v", rawSettings)
 	}
 
@@ -250,6 +253,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	loaded.Tasks[0].Title = "修改后的标题"
 	loaded.Settings.PageSize = 10
 	loaded.Settings.Theme = model.ThemeLight
+	loaded.Settings.AppIcon = model.IconMascot
 	if err := s.Save(loaded); err != nil {
 		t.Fatalf("覆盖 Save 失败: %v", err)
 	}
@@ -272,7 +276,7 @@ func validTaskJSON(id, status, projectID, completedAt string) string {
 func TestLoadCorruptFileIsNotOverwritten(t *testing.T) {
 	const singleProject = `[{"id":"p","name":"项目","color":"#bd354b"}]`
 	withTasks := func(tasks string) string {
-		return `{"schema_version":1,"settings":{"theme":"light","page_size":10,"dock_visible":true,"dock_on_close":true,"dock_x_ratio":0.5,"hover_delay_ms":150,"muted":false,"snooze_minutes":10,"auto_start":false,"fullscreen_suppress":true},"projects":` + singleProject + `,"tasks":` + tasks + `}`
+		return `{"schema_version":1,"settings":{"theme":"light","page_size":10,"dock_visible":true,"dock_on_close":true,"dock_x_ratio":0.5,"hover_delay_ms":150,"muted":false,"snooze_minutes":10,"auto_start":false,"fullscreen_suppress":true,"app_icon":"05"},"projects":` + singleProject + `,"tasks":` + tasks + `}`
 	}
 
 	cases := []struct {
@@ -299,6 +303,9 @@ func TestLoadCorruptFileIsNotOverwritten(t *testing.T) {
 		{"项目颜色非法", `{"schema_version":1,"projects":[{"id":"p","name":"项目","color":"red"}],"tasks":[]}`},
 		{"settings.page_size 非法", `{"schema_version":1,"settings":{"page_size":999},"projects":` + singleProject + `,"tasks":[]}`},
 		{"settings.theme 非法", `{"schema_version":1,"settings":{"theme":"blue"},"projects":` + singleProject + `,"tasks":[]}`},
+		{"settings.app_icon 为仅托盘 03", `{"schema_version":1,"settings":{"app_icon":"03"},"projects":` + singleProject + `,"tasks":[]}`},
+		{"settings.app_icon 非法", `{"schema_version":1,"settings":{"app_icon":"06"},"projects":` + singleProject + `,"tasks":[]}`},
+		{"settings.app_icon 为空", `{"schema_version":1,"settings":{"app_icon":""},"projects":` + singleProject + `,"tasks":[]}`},
 		{"settings.hover_delay_ms 非法", `{"schema_version":1,"settings":{"hover_delay_ms":200},"projects":` + singleProject + `,"tasks":[]}`},
 		{"settings.dock_x_ratio 越界", `{"schema_version":1,"settings":{"dock_x_ratio":1.5},"projects":` + singleProject + `,"tasks":[]}`},
 		{"任务状态非法", withTasks(`[` + validTaskJSON("t1", "doing", "p", "null") + `]`)},
@@ -350,6 +357,9 @@ func TestLoadPartialFileFillsDefaultsWithoutRewriting(t *testing.T) {
 	if data.Settings != wantSettings {
 		t.Errorf("缺失设置应回落默认值: 得到 %+v，期望 %+v", data.Settings, wantSettings)
 	}
+	if data.Settings.AppIcon != model.IconMascot {
+		t.Errorf("缺少 app_icon 的旧版设置应回落为 05: 得到 %q", data.Settings.AppIcon)
+	}
 	if !reflect.DeepEqual(data.Projects, model.DefaultProjects()) {
 		t.Errorf("缺失 projects 应补齐默认项目: %+v", data.Projects)
 	}
@@ -360,6 +370,47 @@ func TestLoadPartialFileFillsDefaultsWithoutRewriting(t *testing.T) {
 		t.Errorf("Load 不应改写合法文件")
 	}
 	assertNoTmp(t, path)
+}
+
+func TestLoadLegacySettingsWithoutAppIconDefaultsWithoutRewriting(t *testing.T) {
+	raw := `{"schema_version":1,"settings":{"theme":"dark","page_size":50,"dock_visible":false,"dock_on_close":false,"dock_x_ratio":0.25,"hover_delay_ms":250,"muted":true,"snooze_minutes":30,"auto_start":true,"fullscreen_suppress":false},"projects":[{"id":"p","name":"项目","color":"#bd354b"}],"tasks":[]}`
+	path := filepath.Join(t.TempDir(), "data.json")
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatalf("写入测试文件失败: %v", err)
+	}
+	s := New(path)
+
+	data, err := s.Load()
+	if err != nil {
+		t.Fatalf("旧版缺少 app_icon 的配置应能读取: %v", err)
+	}
+	if data.Settings.AppIcon != model.IconMascot {
+		t.Fatalf("旧版缺少 app_icon 应回落为 05，实际 %q", data.Settings.AppIcon)
+	}
+	if data.Settings.Theme != model.ThemeDark || data.Settings.PageSize != 50 || !data.Settings.Muted {
+		t.Errorf("旧版已有设置不应被覆盖: %+v", data.Settings)
+	}
+	if after := mustReadFile(t, path); string(after) != raw {
+		t.Errorf("仅 Load 不应回写旧版配置文件")
+	}
+	assertNoTmp(t, path)
+
+	// 保存后应显式写入 app_icon，并可重新加载。
+	data.Settings.AppIcon = model.IconFluent
+	if err := s.Save(data); err != nil {
+		t.Fatalf("保存旧版载入的数据失败: %v", err)
+	}
+	saved := string(mustReadFile(t, path))
+	if !strings.Contains(saved, `"app_icon": "04"`) {
+		t.Errorf("保存后的文件应包含 app_icon 04:\n%s", saved)
+	}
+	reloaded, err := s.Load()
+	if err != nil {
+		t.Fatalf("重新加载失败: %v", err)
+	}
+	if reloaded.Settings.AppIcon != model.IconFluent || !reflect.DeepEqual(reloaded, data) {
+		t.Errorf("重新加载结果不符: 得到 %+v，期望 %+v", reloaded, data)
+	}
 }
 
 func TestSaveInvalidDataKeepsExistingFile(t *testing.T) {
@@ -377,6 +428,7 @@ func TestSaveInvalidDataKeepsExistingFile(t *testing.T) {
 		{"schema 版本不受支持", func() *model.Data { d := sampleData(); d.SchemaVersion = 2; return d }()},
 		{"没有项目", func() *model.Data { d := sampleData(); d.Projects = nil; return d }()},
 		{"设置非法", func() *model.Data { d := sampleData(); d.Settings.PageSize = 999; return d }()},
+		{"应用图标为仅托盘 03", func() *model.Data { d := sampleData(); d.Settings.AppIcon = "03"; return d }()},
 		{"任务状态非法", func() *model.Data { d := sampleData(); d.Tasks[0].Status = "bogus"; return d }()},
 		{"任务引用不存在的项目", func() *model.Data { d := sampleData(); d.Tasks[0].ProjectID = "ghost"; return d }()},
 		{"任务 ID 重复", func() *model.Data { d := sampleData(); d.Tasks[1].ID = d.Tasks[0].ID; return d }()},

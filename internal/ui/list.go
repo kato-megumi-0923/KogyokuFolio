@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,12 +27,21 @@ type listPage struct {
 // listPage 复用 model.FilterTasks 完成视图 / 项目 / 类型 / 关键词筛选与排序，
 // 并按设置里的每页条数切出当前页；筛选结果变化导致页码越界时自动回落到最后一页。
 func (a *App) listPage() listPage {
+	return a.pageFor(a.data.Tasks, true)
+}
+
+func (a *App) pageFor(tasks []model.Task, updatePage bool) listPage {
 	now := a.now()
 	filter := model.Filter{View: a.viewKind, Type: a.typeFilter, Query: a.query}
 	if a.viewKind == model.ViewProject {
 		filter.ProjectID = a.projectID
 	}
-	all := model.FilterTasks(a.data.Tasks, filter, now)
+	all := model.FilterTasks(tasks, filter, now)
+	if a.versionProject != "" {
+		all = slices.DeleteFunc(all, func(t model.Task) bool {
+			return t.ProjectID != a.versionProject || model.NormalizeVersion(t.Version) != a.versionFilter
+		})
+	}
 
 	size := sanitizePageSize(a.pageSize)
 	pages := 1
@@ -45,7 +55,9 @@ func (a *App) listPage() listPage {
 	if page > pages {
 		page = pages
 	}
-	a.page = page
+	if updatePage && len(a.finishing) == 0 {
+		a.page = page
+	}
 
 	start := (page - 1) * size
 	end := start + size
@@ -132,16 +144,24 @@ func (a *App) listHeader() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(title).Style(
 				s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(pal.ink),
-				s.NoWrap(true), s.SingleLine(true), s.LineHeight(1.25),
+				s.NoWrap(true), s.SingleLine(true), s.Ellipsis("…"), s.LineHeight(1.25),
 			)
 			ui.Text(sub).Style(
 				s.FontSize(12), s.TextColor(pal.muted),
 				s.NoWrap(true), s.SingleLine(true), s.Ellipsis("…"),
 			)
 		})
+		if a.versionProject != "" {
+			a.softPillButton("清除筛选", nil, pal.surface, pal.muted, pal.hover, pal.ink, func() { a.selectView(a.viewKind, a.projectID) })
+		}
+		a.softPillButton("版本管理", iconTag, pal.surface, pal.ink, pal.accentSoft, pal.accent, a.openReleases)
 		if a.viewKind == model.ViewDone {
 			btn := a.softPillButton("复制为更新日志", iconCopy, pal.accentSoft, pal.accent, pal.hover, pal.accent, a.copyChangelog)
-			btn.Tooltip("按「- [项目名] 需求标题」格式复制全部已完成条目")
+			if a.versionProject != "" {
+				btn.Tooltip("复制此版本中符合筛选条件的已完成需求")
+			} else {
+				btn.Tooltip("复制全部已完成需求，优先使用对外更新说明")
+			}
 		} else {
 			a.softPillButton("导入 Excel / 文档", iconFolder, pal.surface, pal.ink, pal.accentSoft, pal.accent, func() {
 				if a.win != nil {
@@ -155,6 +175,9 @@ func (a *App) listHeader() {
 // copyChangelog 把全部已完成条目按完成时间倒序整理成 Markdown 列表写入剪贴板。
 func (a *App) copyChangelog() {
 	done := model.FilterTasks(a.data.Tasks, model.Filter{View: model.ViewDone}, a.now())
+	if a.versionProject != "" {
+		done = a.listPage().all
+	}
 	if len(done) == 0 {
 		a.showToast("还没有已完成条目可复制")
 		return
@@ -167,7 +190,11 @@ func (a *App) copyChangelog() {
 		b.WriteString("- [")
 		b.WriteString(a.projectName(t.ProjectID))
 		b.WriteString("] ")
-		b.WriteString(t.Title)
+		if strings.TrimSpace(t.ReleaseNote) != "" {
+			b.WriteString(t.ReleaseNote)
+		} else {
+			b.WriteString(t.Title)
+		}
 	}
 	if a.ctx != nil {
 		a.ctx.WriteClipboard(b.String())
@@ -319,13 +346,22 @@ func taskDisplayVersion(t model.Task) string {
 	if t.CompletedAt != nil {
 		completed = *t.CompletedAt
 	}
-	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%d\x00%d",
-		t.Title, t.ProjectID, t.Type, t.Status, t.Pinned, t.SourceStatus, due, completed)
+	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%t\x00%s\x00%d\x00%d\x00%s\x00%s\x00%d/%d",
+		t.Title, t.ProjectID, t.Type, t.Status, t.Pinned, t.SourceStatus, due, completed, t.Stage, t.Version, t.CheckedCount(), len(t.Subtasks))
 }
 
 // computeListEntries 按当前视图 / 筛选 / 页码 / 折叠状态生成列表行快照。
 func (a *App) computeListEntries() []taskListEntry {
-	pv := a.listPage()
+	tasks := a.data.Tasks
+	if len(a.finishing) > 0 {
+		tasks = slices.Clone(tasks)
+		for i, t := range tasks {
+			if prev, ok := a.finishing[t.ID]; ok && t.IsDone() != prev.IsDone() {
+				tasks[i] = prev
+			}
+		}
+	}
+	pv := a.pageFor(tasks, len(a.finishing) == 0)
 	entries := make([]taskListEntry, 0, len(pv.items)+model.TodoGroupCount)
 	if len(pv.items) == 0 {
 		return entries
@@ -407,6 +443,9 @@ func (a *App) taskListRow(e taskListEntry) {
 		return
 	}
 	t := task.Clone()
+	if prev, leaving := a.finishing[t.ID]; leaving && prev.IsDone() != t.IsDone() {
+		t = prev
+	}
 	ui.Box().Style(
 		s.Width(s.Fill),
 		ui.Animate(listRowMotion),
@@ -427,6 +466,8 @@ func (a *App) emptyState() {
 	switch {
 	case filtered:
 		glyph, message, hint = "search", "没有匹配当前筛选条件的需求", "试试换个关键词，或把类型筛选切回「全部」"
+	case a.versionProject != "":
+		glyph, message, hint = "tag", "这个版本下暂无对应需求", "可从版本管理查看进度，或清除版本筛选"
 	case a.viewKind == model.ViewDone:
 		glyph, message, hint = "circle-check-big", "还没有已归档的需求", "完成一条需求后，它会带着完成时间归档到这里"
 	case a.viewKind == model.ViewUrgent:
@@ -497,7 +538,7 @@ func (a *App) taskCard(t model.Task) ui.Element {
 			Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Colors: true,
 		}),
 	)
-	card.Children(func() {
+	card.IgnoreInput(func() bool { a.rev.Get(); _, leaving := a.finishing[t.ID]; return leaving }).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(10)).Children(func() {
 			// 圆形勾选框：待办时悬停淡粉底 + 浅勾提示；已完成时实心成功绿 + 白勾。
 			checkLabel := "标记完成：" + t.Title
@@ -509,6 +550,13 @@ func (a *App) taskCard(t model.Task) ui.Element {
 				s.BorderWidth(2), s.Align(s.Center), s.Justify(s.Center),
 				s.Cursor(s.CursorPointer), s.Pressed(s.Scale(0.88)),
 				s.Dynamic(func() s.Attr {
+					a.rev.Get()
+					if _, leaving := a.finishing[t.ID]; leaving {
+						if done {
+							return s.Of(s.Background(s.Transparent), s.BorderColor(pal.line))
+						}
+						return s.Of(s.Background(pal.accentSoft), s.BorderColor(pal.accent))
+					}
 					if done {
 						return s.Of(s.Background(pal.success), s.BorderColor(pal.success))
 					}
@@ -519,6 +567,10 @@ func (a *App) taskCard(t model.Task) ui.Element {
 				}),
 			).Children(func() {
 				ui.Icon(iconCheck).Style(s.Width(11), s.Height(11), s.Dynamic(func() s.Attr {
+					a.rev.Get()
+					if _, leaving := a.finishing[t.ID]; leaving {
+						return s.TextColor(s.Transparent)
+					}
 					if done {
 						return s.TextColor(s.Hex("#ffffff"))
 					}
@@ -527,6 +579,34 @@ func (a *App) taskCard(t model.Task) ui.Element {
 					}
 					return s.TextColor(s.Transparent)
 				}))
+			})
+			var started time.Time
+			check.Draw(func(p *ui.Painter, r ui.Rect) {
+				if _, leaving := a.finishing[t.ID]; !leaving {
+					started = time.Time{}
+					return
+				}
+				if started.IsZero() {
+					started = p.Now()
+				}
+				span := min(float32(1), float32(p.Now().Sub(started))/float32(155*time.Millisecond))
+				if span < 1 {
+					p.AnimationFrame()
+				}
+				col := pal.accent
+				if done {
+					col = pal.success
+					span = 1 - span
+				}
+				x, y := r.X+r.W/2, r.Y+r.H/2
+				first := min(float32(1), span/.36)
+				if first > 0 {
+					p.Line(x-5, y, x-5+first*3.5, y+first*3.5, 1.9, col)
+				}
+				if span > .36 {
+					rest := (span - .36) / .64
+					p.Line(x-1.5, y+3.5, x-1.5+rest*6.5, y+3.5-rest*7, 1.9, col)
+				}
 			})
 			check.OnHover(checkHover.Set)
 			check.OnClick(func() { a.applyToggle(t.ID) })
@@ -553,6 +633,19 @@ func (a *App) taskCard(t model.Task) ui.Element {
 						typeBG, typeFG := a.typeColors(t.Type)
 						tagEl(t.Type.Label(), typeBG, typeFG, nil)
 						tagEl(a.projectName(t.ProjectID), pal.surface, pal.muted, nil)
+						if !done && t.Stage != model.StageTodo {
+							tagEl(t.Stage.Label(), pal.accentSoft, pal.accent, nil)
+						}
+						if t.Version != "" {
+							v := []rune(t.Version)
+							if len(v) > 16 {
+								v = append(v[:16], '…')
+							}
+							tagEl(string(v), pal.surface, pal.muted, iconTag)
+						}
+						if len(t.Subtasks) > 0 {
+							tagEl(fmt.Sprintf("%d/%d", t.CheckedCount(), len(t.Subtasks)), pal.surface, pal.muted, iconCheck)
+						}
 						if !done && t.SourceStatus != "" && t.SourceStatus != "待办" && t.SourceStatus != "未完成" {
 							status := []rune(t.SourceStatus)
 							if len(status) > 12 {
@@ -588,6 +681,22 @@ func (a *App) taskCard(t model.Task) ui.Element {
 				detail.OnClick(func() { a.openDetailCard(t.ID) })
 			})
 		})
+	})
+	card.ContextMenu(func(m *ui.Menu) {
+		m.Item("复制为开发任务").OnClick(func() { a.copyDevelopment([]string{t.ID}) })
+		m.Item("安排版本").OnClick(func() { a.openPlan([]string{t.ID}) })
+		if !done {
+			m.Separator()
+			for _, stage := range developmentStages {
+				m.Item("设为" + stage.Label()).OnClick(func() {
+					a.editDetail(t.ID, func(task *model.Task) {
+						if !task.IsDone() {
+							task.Stage = stage
+						}
+					})
+				})
+			}
+		}
 	})
 	return card
 }
@@ -627,28 +736,37 @@ func (a *App) togglePin(id string) {
 		return
 	}
 	t.Pinned = !t.Pinned
-	if a.Commit(d) {
-		if t.Pinned {
-			a.Report("已置顶")
-		} else {
-			a.Report("已取消置顶")
-		}
-	}
+	a.Commit(d)
 }
 
 // applyToggle 完成或撤回一条任务并原子写入本地数据；列表行由 ui.For 播放收起 / 入场动画。
 func (a *App) applyToggle(id string) {
-	t, ok := a.data.TaskByID(id)
+	if _, leaving := a.finishing[id]; leaving {
+		return
+	}
+	d := a.data.Clone()
+	t, ok := d.TaskByID(id)
 	if !ok {
 		a.invalidate()
 		return
 	}
+	prev := t.Clone()
 	if t.IsDone() {
 		t.Reopen()
 	} else {
 		t.MarkDone(a.now())
 	}
-	a.saveNow()
+	animate := a.ctx != nil && d.Settings.Motion != "off" && !a.ctx.Preferences().ReduceMotion
+	if animate {
+		a.finishing[id] = prev
+	}
+	if !a.Commit(d) {
+		delete(a.finishing, id)
+		return
+	}
+	if animate {
+		a.ctx.After(270*time.Millisecond, func() { delete(a.finishing, id); a.invalidate() })
+	}
 	a.clearSelection()
 	a.invalidate()
 }

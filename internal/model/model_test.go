@@ -34,6 +34,7 @@ func TestDefaultData(t *testing.T) {
 		SnoozeMinutes:      10,
 		AutoStart:          false,
 		FullscreenSuppress: true,
+		AppIcon:            IconMascot,
 	}
 	if d.Settings != wantSettings {
 		t.Errorf("默认设置 = %+v，期望 %+v", d.Settings, wantSettings)
@@ -116,8 +117,15 @@ func TestJSONSchemaMatchesDesign(t *testing.T) {
 	}
 	assertJSONKeys(t, settings,
 		"theme", "page_size", "dock_visible", "dock_on_close", "dock_x_ratio",
-		"hover_delay_ms", "muted", "snooze_minutes", "auto_start", "fullscreen_suppress",
+		"hover_delay_ms", "muted", "snooze_minutes", "auto_start", "fullscreen_suppress", "app_icon",
 	)
+	var appIcon string
+	if err := json.Unmarshal(settings["app_icon"], &appIcon); err != nil {
+		t.Fatalf("反序列化 settings.app_icon 失败: %v", err)
+	}
+	if appIcon != string(IconMascot) {
+		t.Errorf("settings.app_icon = %q，期望 %q", appIcon, IconMascot)
+	}
 
 	var projects []map[string]json.RawMessage
 	if err := json.Unmarshal(root["projects"], &projects); err != nil {
@@ -355,8 +363,28 @@ func TestSettingsHelpers(t *testing.T) {
 		}
 	}
 
+	if IconFluent != "04" || IconMascot != "05" {
+		t.Errorf("应用图标常量不符: IconFluent=%q IconMascot=%q", IconFluent, IconMascot)
+	}
+	if DefaultSettings().AppIcon != IconMascot {
+		t.Errorf("默认应用图标 = %q，期望 %q", DefaultSettings().AppIcon, IconMascot)
+	}
+	if !IconFluent.Valid() || !IconMascot.Valid() {
+		t.Errorf("04 / 05 应为合法应用图标")
+	}
+	if AppIcon("03").Valid() || AppIcon("").Valid() || AppIcon("06").Valid() {
+		t.Errorf("03 / 空值 / 06 不应为合法设置项应用图标")
+	}
+
 	if err := DefaultSettings().Validate(); err != nil {
 		t.Errorf("默认设置应通过校验: %v", err)
+	}
+	for _, icon := range []AppIcon{IconFluent, IconMascot} {
+		s := DefaultSettings()
+		s.AppIcon = icon
+		if err := s.Validate(); err != nil {
+			t.Errorf("应用图标 %q 应通过校验: %v", icon, err)
+		}
 	}
 }
 
@@ -395,6 +423,9 @@ func TestDataValidate(t *testing.T) {
 		{"schema 版本过高", func(d *Data) { d.SchemaVersion = 2 }, "schema_version"},
 		{"schema 版本为零", func(d *Data) { d.SchemaVersion = 0 }, "schema_version"},
 		{"主题无效", func(d *Data) { d.Settings.Theme = "blue" }, "settings.theme"},
+		{"应用图标为空", func(d *Data) { d.Settings.AppIcon = "" }, "app_icon"},
+		{"应用图标仅为托盘 03", func(d *Data) { d.Settings.AppIcon = "03" }, "app_icon"},
+		{"应用图标未知", func(d *Data) { d.Settings.AppIcon = "06" }, "app_icon"},
 		{"每页条数无效", func(d *Data) { d.Settings.PageSize = 8 }, "page_size"},
 		{"悬停延迟无效", func(d *Data) { d.Settings.HoverDelayMs = 200 }, "hover_delay_ms"},
 		{"贪睡时长无效", func(d *Data) { d.Settings.SnoozeMinutes = 7 }, "snooze_minutes"},

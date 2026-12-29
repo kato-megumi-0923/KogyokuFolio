@@ -19,13 +19,17 @@ import (
 
 // Item 是解析后的导入草稿；ID 与创建时间由确认导入时的调用方生成。
 type Item struct {
-	Title        string
-	ProjectID    string
-	Type         model.TaskType
-	Note         string
-	Status       model.TaskStatus
-	SourceStatus string
-	DueAt        *int64
+	// 缺列时的默认值只供新建使用，更新本地记录时不能视为原表明确给出的值。
+	missingStatus, missingType bool
+	Title                      string
+	ProjectID                  string
+	Type                       model.TaskType
+	Note                       string
+	Status                     model.TaskStatus
+	SourceStatus               string
+	SourceID                   string
+	Version                    string
+	DueAt                      *int64
 }
 
 // Options 指定缺省项目与解析时间。Now 为空时使用当前时间解析无年份的提醒日期。
@@ -88,10 +92,15 @@ type idAllocator struct {
 }
 
 // newIDAllocator 基于现有任务与起始时间创建 ID 分配器，语义与逐次调用 Data.NextTaskID 一致。
-func newIDAllocator(tasks []model.Task, now time.Time) *idAllocator {
-	used := make(map[string]struct{}, len(tasks))
-	for i := range tasks {
-		used[tasks[i].ID] = struct{}{}
+func newIDAllocator(data *model.Data, now time.Time) *idAllocator {
+	used := make(map[string]struct{})
+	if data != nil {
+		for _, t := range data.Tasks {
+			used[t.ID] = struct{}{}
+		}
+		for _, e := range data.Trash {
+			used[e.Task.ID] = struct{}{}
+		}
 	}
 	ms := now.UnixMilli()
 	if ms <= 0 {
@@ -119,6 +128,8 @@ func buildTask(id string, item Item, now time.Time) model.Task {
 	task := model.NewTask(id, item.Title, item.ProjectID, item.Type, now)
 	task.Note = item.Note
 	task.SourceStatus = item.SourceStatus
+	task.SourceID = strings.TrimSpace(item.SourceID)
+	task.Version = strings.TrimSpace(item.Version)
 	if item.DueAt != nil {
 		task.SetDueAt(*item.DueAt)
 	}
@@ -134,11 +145,7 @@ func ToTasks(items []Item, data *model.Data, now time.Time) []model.Task {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	var existing []model.Task
-	if data != nil {
-		existing = data.Tasks
-	}
-	ids := newIDAllocator(existing, now)
+	ids := newIDAllocator(data, now)
 	tasks := make([]model.Task, 0, len(items))
 	for _, item := range items {
 		tasks = append(tasks, buildTask(ids.next(), item, now))
@@ -159,7 +166,7 @@ func Apply(data *model.Data, items []Item, skipDuplicateTitle bool, now time.Tim
 	if result.Tasks == nil {
 		result.Tasks = []model.Task{}
 	}
-	ids := newIDAllocator(result.Tasks, now)
+	ids := newIDAllocator(result, now)
 	seen := make(map[string]struct{}, len(result.Tasks)+len(items))
 	if skipDuplicateTitle {
 		for _, task := range result.Tasks {
@@ -265,7 +272,11 @@ func itemFromCells(row []string, cols columnMap, options Options) (Item, bool, e
 		item.ProjectID = projectID(project)
 	}
 	item.Type = parseType(get("type"))
+	item.missingStatus = get("status") == ""
+	item.missingType = get("type") == ""
 	item.Note = get("note")
+	item.SourceID = get("source")
+	item.Version = get("version")
 	if isDone(get("status")) {
 		item.Status = model.StatusDone
 	}
@@ -354,16 +365,18 @@ func parseMarkdown(text string, options Options) ([]Item, error) {
 			continue
 		}
 		status := model.StatusTodo
+		missingStatus := false
 		if len(line) >= 6 && (strings.HasPrefix(line, "- [x]") || strings.HasPrefix(line, "- [X]") || strings.HasPrefix(line, "* [x]") || strings.HasPrefix(line, "* [X]")) {
 			status = model.StatusDone
 			line = strings.TrimSpace(line[5:])
 		} else if len(line) >= 6 && (strings.HasPrefix(line, "- [ ]") || strings.HasPrefix(line, "* [ ]")) {
 			line = strings.TrimSpace(line[5:])
 		} else {
+			missingStatus = true
 			line = strings.TrimSpace(strings.TrimLeft(line, "-*• "))
 		}
 		if line != "" {
-			items = append(items, Item{Title: line, ProjectID: options.DefaultProjectID, Type: model.TypeFeat, Status: status})
+			items = append(items, Item{Title: line, ProjectID: options.DefaultProjectID, Type: model.TypeFeat, Status: status, missingStatus: missingStatus, missingType: true})
 		}
 	}
 	return items, nil
@@ -426,6 +439,8 @@ func itemFromMarkdownCells(cells []string, options Options) Item {
 		return strings.TrimSpace(cells[i])
 	}
 	item := Item{Title: get(0), ProjectID: options.DefaultProjectID, Type: model.TypeFeat, Status: model.StatusTodo}
+	item.missingType = get(2) == ""
+	item.missingStatus = get(4) == ""
 	if len(cells) > 1 && get(1) != "" {
 		item.ProjectID = projectID(get(1))
 	}
@@ -448,7 +463,7 @@ func parseText(text string, options Options) []Item {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		items = append(items, Item{Title: line, ProjectID: options.DefaultProjectID, Type: model.TypeFeat, Status: model.StatusTodo})
+		items = append(items, Item{Title: line, ProjectID: options.DefaultProjectID, Type: model.TypeFeat, Status: model.StatusTodo, missingStatus: true, missingType: true})
 	}
 	return items
 }
@@ -472,6 +487,10 @@ func headerColumn(key string) string {
 		return "note"
 	case "状态", "status", "需求状态", "任务状态":
 		return "status"
+	case "编号", "需求编号", "任务编号", "事项编号", "原表编号", "原编号", "来源编号", "id", "sourceid", "reqid", "requirementid", "编号/id":
+		return "source"
+	case "版本", "版本号", "版本/阶段", "版本阶段", "阶段版本", "version":
+		return "version"
 	default:
 		return ""
 	}

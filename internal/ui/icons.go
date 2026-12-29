@@ -5,8 +5,6 @@ import "github.com/ELY-Open-Source/CrychicUI/icon"
 // 线性图标集：统一采用 CrychicUI 内置的 Lucide 图标（24 视窗、currentColor 继承），
 // 原手绘 SVG 已替换为对应官方图标名，颜色与尺寸仍由调用方按小玉视觉规范设置。
 var (
-	// iconBook 是「小玉云笈」品牌书卷图标。
-	iconBook = icon.Must("book-open")
 	// iconTodo 对应「全部待办」。
 	iconTodo = icon.Must("list-todo")
 	// iconClock 对应「即将到期」与提醒时间标签。

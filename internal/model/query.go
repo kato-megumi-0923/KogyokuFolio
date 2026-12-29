@@ -53,13 +53,19 @@ func (t Task) NeedsReminder(now time.Time) bool {
 }
 
 // TodoLess 定义待办排序规则：
-// 置顶任务永远排在最前（组内仍按 dueAt / 创建时间排序）；
+// 置顶优先，其后为进行中、待验证，组内按提醒时间排序；
 // 其余任务有提醒时间的排在前面并按 dueAt 升序（已逾期自然靠前）；
 // 无提醒时间的排在后面并按创建时间倒序；
 // 其余情况依次按创建时间倒序、ID 倒序作为确定性兜底。
 func TodoLess(a, b Task) bool {
 	if a.Pinned != b.Pinned {
 		return a.Pinned
+	}
+	if a.Pinned && a.PinOrder != b.PinOrder {
+		return a.PinOrder < b.PinOrder
+	}
+	if !a.Pinned && a.Stage != b.Stage {
+		return a.Stage == StageDoing || b.Stage == StageTodo
 	}
 	switch {
 	case a.DueAt != nil && b.DueAt != nil:
@@ -164,7 +170,7 @@ func FilterTasks(tasks []Task, f Filter, now time.Time) []Task {
 		if query != "" {
 			titleHit := strings.Contains(strings.ToLower(t.Title), query)
 			noteHit := strings.Contains(strings.ToLower(t.Note), query)
-			if !titleHit && !noteHit && !strings.Contains(strings.ToLower(t.SourceStatus), query) {
+			if !titleHit && !noteHit && !strings.Contains(strings.ToLower(t.SourceStatus), query) && !t.matchesWork(query) {
 				continue
 			}
 		}
@@ -252,14 +258,16 @@ func (d *Data) DueReminders(now time.Time) []Task {
 type TodoGroup int
 
 const (
-	GroupPinned       TodoGroup = iota // 置顶（无论原提醒时间归属，始终排在列表最前）
-	GroupOverdueToday                  // 已逾期 & 今天到期
-	GroupUpcoming                      // 近期排期（明天及以后）
-	GroupPool                          // 需求池（未设提醒时间）
+	GroupPinned TodoGroup = iota // 置顶（无论原提醒时间归属，始终排在列表最前）
+	GroupDoing
+	GroupVerify
+	GroupOverdueToday // 已逾期 & 今天到期
+	GroupUpcoming     // 近期排期（明天及以后）
+	GroupPool         // 需求池（未设提醒时间）
 )
 
 // TodoGroupCount 时间分组数量。
-const TodoGroupCount = 4
+const TodoGroupCount = 6
 
 // GroupOf 返回任务归属的时间分组。
 // 置顶任务归入 GroupPinned；其余按 now 所在时区的自然日划分：
@@ -268,6 +276,12 @@ const TodoGroupCount = 4
 func GroupOf(t Task, now time.Time) TodoGroup {
 	if t.Pinned {
 		return GroupPinned
+	}
+	switch t.Stage {
+	case StageDoing:
+		return GroupDoing
+	case StageVerify:
+		return GroupVerify
 	}
 	if t.DueAt == nil {
 		return GroupPool
@@ -280,7 +294,7 @@ func GroupOf(t Task, now time.Time) TodoGroup {
 	return GroupUpcoming
 }
 
-// GroupTodos 将待办分为「置顶」「已逾期 & 今天到期」「近期排期」「需求池」四组，
+// GroupTodos 按置顶、开发阶段和提醒时间分组，
 // 组内按 TodoLess 排序；每个分组都会返回非 nil 切片。
 func GroupTodos(tasks []Task, now time.Time) [TodoGroupCount][]Task {
 	var groups [TodoGroupCount][]Task

@@ -131,7 +131,9 @@ func excelItems(name string, rows [][]string, index int, cols columnMap, options
 			}
 			continue
 		}
-		if key == "" || (headerColumn(key) != "" && key != "模块") {
+		col := headerColumn(key)
+		// 编号与版本既映射到结构化字段，也继续保留在备注中，兼容旧任务备注与阅读习惯。
+		if key == "" || (col != "" && key != "模块" && col != "source" && col != "version") {
 			continue
 		}
 		extras = append(extras, extraColumn{i, strings.Join(strings.Fields(h), " ")})

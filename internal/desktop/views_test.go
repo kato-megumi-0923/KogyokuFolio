@@ -27,7 +27,7 @@ func demoController() *Controller {
 		}
 		d.Tasks = append(d.Tasks, task)
 	}
-	return &Controller{host: &testHost{d}, revision: ui.NewSignal(0), draft: ui.NewSignal(""), urgent: ui.NewSignal(true), page: 1, active: "0", drawerShown: ui.NewSignal(true)}
+	return &Controller{host: &testHost{d}, revision: ui.NewSignal(0), reminderRevision: ui.NewSignal(0), draft: ui.NewSignal(""), urgent: ui.NewSignal(true), page: 1, active: "0", drawerShown: ui.NewSignal(true)}
 }
 
 func TestImportPreview(t *testing.T) {
@@ -91,7 +91,7 @@ func TestDrawerPaging(t *testing.T) {
 }
 
 // TestDrawerShowHideAnimation 验证顶部抽屉按显隐信号播放入场 / 退场动画：
-// 收起时不渲染内容，展开后弹簧入场完成显示列表，退场动画结束后卸载内容。
+// 收起时不渲染内容，展开后显示列表，退场动画结束后卸载内容。
 func TestDrawerShowHideAnimation(t *testing.T) {
 	c := demoController()
 	shown := ui.NewSignal(false)

@@ -3,13 +3,13 @@ package ui
 import (
 	"time"
 
-	"github.com/ELY-Open-Source/CrychicUI/icon"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"kogyokufolio/assets/icons"
 )
 
 // 启动动画时长与节奏（参考「小玉工具箱」开屏动画的仪式感，但更克制短促）：
-// 0~340ms 徽标弹性弹出 + 标题上浮；300~660ms 徽标 135° 斜向扫光；
+// 0~340ms 徽标弹性弹出 + 标题上浮；
 // 640~1120ms 全屏幕布淡出 + 柔光环扩散揭晓主界面。
 const launchTotal = 1120 * time.Millisecond
 
@@ -92,12 +92,9 @@ func (a *App) launchOverlay() {
 			ui.Column().Style(
 				s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12),
 			).Children(func() {
-				// 品牌徽标：玫红到樱粉的渐变，弹簧放大登场，135° 斜向高光扫过。
-				badge := ui.Box().Key("launch-badge").Style(
-					s.Width(68), s.Height(68), s.Radius(19), s.NoShrink(true),
-					s.Align(s.Center), s.Justify(s.Center),
-					ui.GradientFill(a.ctaGradient),
-					s.Shadow(s.BoxShadow{X: 0, Y: 10, Blur: 24, Color: pal.ctaShadow}),
+				// 保留图标自身的透明轮廓。
+				ui.Image(icons.Bitmap(a.data.Settings.AppIcon)).Key("launch-badge").Style(
+					s.Width(80), s.Height(80), s.NoShrink(true),
 					ui.Animate(&ui.Transition{
 						Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.2}},
 						Pose:      true,
@@ -105,34 +102,6 @@ func (a *App) launchOverlay() {
 					}),
 					s.Enter(s.Scale(0.64), s.Opacity(0)),
 				)
-				badge.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					if a.launchAt.IsZero() {
-						return
-					}
-					t := float32(p.Now().Sub(a.launchAt).Milliseconds())
-					g := launchSpan(t, 300, 660)
-					if g <= 0 || g >= 1 {
-						return
-					}
-					p.AnimationFrame()
-					at := -0.26 + 1.52*inOutCubic(g)
-					peak := float32(0.34)
-					if a.dark {
-						peak = 0.22
-					}
-					white := s.RGB(255, 255, 255)
-					p.FillGradient(r, ui.LinearGradient{
-						Angle: 135,
-						Stops: []ui.GradientStop{
-							{Color: white.Alpha(0), At: at - 0.18},
-							{Color: white.Alpha(peak), At: at},
-							{Color: white.Alpha(0), At: at + 0.18},
-						},
-					}, 19)
-				})
-				badge.Children(func() {
-					ui.Icon(icon.Must("book-open")).Style(s.Width(32), s.Height(32), s.TextColor(s.Hex("#ffffff")))
-				})
 
 				// 标题与副标题：自下方 8px 轻盈上浮淡入，与徽标同拍。
 				ui.Column().Style(

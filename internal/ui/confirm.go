@@ -45,17 +45,17 @@ func (a *App) deleteDialog() {
 					ui.Icon(icon.Must("triangle-alert")).Style(s.Width(19), s.Height(19), s.TextColor(pal.danger))
 				})
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-					ui.Text(fmt.Sprintf("永久删除这 %d 条需求？", count)).Style(
+					ui.Text(fmt.Sprintf("删除这 %d 条需求？", count)).Style(
 						s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(pal.ink), s.LineHeight(1.4),
 					)
-					ui.Text("删除后无法恢复，需求备注也会一并移除。若只是暂时不想看到，可以先将它们标记完成。").Style(
+					ui.Text("需求和备注将保留 30 天，可在「设置 → 最近删除」中恢复。").Style(
 						s.FontSize(12.5), s.TextColor(pal.muted), s.LineHeight(1.6),
 					)
 				})
 			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
 				button.Ghost("保留", func() { a.delOpen.Set(false) })
-				button.Destructive(fmt.Sprintf("确认永久删除 %d 条", count), func() {
+				button.Destructive(fmt.Sprintf("确认删除 %d 条", count), func() {
 					a.delOpen.Set(false)
 					a.batch(nil)
 				})

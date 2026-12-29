@@ -197,11 +197,11 @@ func TestMainWindowFlow(t *testing.T) {
 		t.Errorf("翻页摘要未更新: %v", tt.Texts())
 	}
 
-	// 3. 完成：点击圆形勾选框，170ms 收起动画结束后移入已完成并落盘。
+	// 3. 完成立即落盘，红勾绘制、停留后再退场。
 	if err := tt.Click("标记完成：" + title); err != nil {
 		t.Fatalf("点击完成勾选框失败: %v", err)
 	}
-	tt.Advance(200 * time.Millisecond)
+	tt.Advance(500 * time.Millisecond)
 	if got := a.data.Tasks[0]; !got.IsDone() || got.CompletedAt == nil {
 		t.Fatalf("完成动画后任务应为已完成并带完成时间: %+v", got)
 	}
@@ -238,7 +238,7 @@ func TestMainWindowFlow(t *testing.T) {
 	if err := tt.Click("撤回到待办：" + title); err != nil {
 		t.Fatalf("点击撤回到待办失败: %v", err)
 	}
-	tt.Advance(200 * time.Millisecond)
+	tt.Advance(500 * time.Millisecond)
 	if got := a.data.Tasks[0]; got.IsDone() || got.CompletedAt != nil {
 		t.Fatalf("撤回后任务应回到待办且清空完成时间: %+v", got)
 	}
@@ -257,7 +257,7 @@ func TestMainWindowFlow(t *testing.T) {
 	tt.Frame()
 	tt.Advance(260 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("需求详情") || !tt.HasText("备注停顿后自动保存到本地 · Ctrl+Enter 立即保存") {
+	if !tt.HasText("备注与实现思路") || tt.HasExactText("需求详情") || tt.HasText("备注停顿后自动保存到本地") {
 		t.Fatalf("详情卡片未弹出: %v", tt.Texts())
 	}
 	if _, ok := tt.Find("关闭详情"); !ok {
@@ -268,10 +268,16 @@ func TestMainWindowFlow(t *testing.T) {
 	}
 	const note = "internal/ui/list.go 第 120 行，选中白卡描边在深色下偏暗，改为 surface 底。"
 	tt.Type(note)
+	if !tt.HasExactText("保存中…") {
+		t.Fatal("备注尚未落盘时状态错误", tt.Texts())
+	}
 	if a.data.Tasks[0].Note != note {
 		t.Fatalf("备注未即时写入内存: %q", a.data.Tasks[0].Note)
 	}
 	tt.Advance(700 * time.Millisecond)
+	if !tt.HasExactText("已保存") || !tt.Focused("备注："+title) {
+		t.Fatal("保存状态或焦点错误", tt.Texts())
+	}
 	if loaded, _ := st.Load(); loaded.Tasks[0].Note != note {
 		t.Fatalf("备注防抖后未落盘: %q", loaded.Tasks[0].Note)
 	}
@@ -602,6 +608,40 @@ func TestProjectAndSettingsViews(t *testing.T) {
 	ttRo.Frame()
 	if !ttRo.HasText("当前为只读临时模式") {
 		t.Errorf("只读模式设置页应提示不会覆盖原文件: %v", ttRo.Texts())
+	}
+}
+
+func TestAppIconSettings(t *testing.T) {
+	a, st := newTestApp(t)
+	tt := ui.NewTesterWith(a.View, 720, 480, ui.TesterOptions{Now: testBase()})
+	defer tt.Close()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Advance(400 * time.Millisecond)
+	}
+	click("设置")
+	if !tt.HasExactText("软件图标：小玉（已选）") {
+		t.Fatal(tt.Texts())
+	}
+	click("软件图标：云笈")
+	loaded, err := st.Load()
+	if err != nil || loaded.Settings.AppIcon != model.IconFluent || !tt.HasExactText("软件图标：云笈（已选）") {
+		t.Fatal(err, loaded, tt.Texts())
+	}
+	click("深色")
+	a.readOnly = true
+	click("软件图标：小玉")
+	if !tt.HasExactText("软件图标：云笈（已选）") || a.data.Settings.AppIcon != model.IconFluent {
+		t.Fatal("只读时应保留已保存的图标", tt.Texts())
+	}
+	a.readOnly = false
+	click("软件图标：小玉")
+	loaded, err = st.Load()
+	if err != nil || loaded.Settings.AppIcon != model.IconMascot || loaded.Settings.Theme != model.ThemeDark {
+		t.Fatal(err, loaded, tt.Texts())
 	}
 }
 

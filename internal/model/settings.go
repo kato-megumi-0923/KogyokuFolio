@@ -18,9 +18,23 @@ func (t Theme) Valid() bool {
 	return t == ThemeLight || t == ThemeDark
 }
 
+// AppIcon 应用图标方案。
+type AppIcon string
+
+const (
+	IconFluent AppIcon = "04" // 流式图标
+	IconMascot AppIcon = "05" // 吉祥物图标（默认）
+)
+
+// Valid 判断应用图标方案是否受设置支持；03 仅用于托盘，不允许写入设置。
+func (i AppIcon) Valid() bool {
+	return i == IconFluent || i == IconMascot
+}
+
 // 设置项默认值，其余布尔 / 数值默认值见 DefaultSettings。
 const (
 	DefaultTheme         = ThemeLight
+	DefaultAppIcon       = IconMascot
 	DefaultPageSize      = 10 // 与交互原型及 3.1 节“默认每页 10 条”一致
 	DefaultDockXRatio    = 0.5
 	DefaultHoverDelayMs  = 150
@@ -44,6 +58,9 @@ func AllowedSnoozeMinutes() []int {
 
 // Settings 应用设置，字段与 JSON tag 严格对应文档 schema。
 type Settings struct {
+	QuickKey           string  `json:"quick_key,omitempty"`
+	QuickProject       string  `json:"quick_project,omitempty"`
+	Motion             string  `json:"motion,omitempty"`
 	Theme              Theme   `json:"theme"`
 	PageSize           int     `json:"page_size"`
 	DockVisible        bool    `json:"dock_visible"`
@@ -54,12 +71,14 @@ type Settings struct {
 	SnoozeMinutes      int     `json:"snooze_minutes"`
 	AutoStart          bool    `json:"auto_start"`
 	FullscreenSuppress bool    `json:"fullscreen_suppress"`
+	AppIcon            AppIcon `json:"app_icon"`
 }
 
 // DefaultSettings 返回首次启动使用的默认设置。
 func DefaultSettings() Settings {
 	return Settings{
 		Theme:              DefaultTheme,
+		AppIcon:            DefaultAppIcon,
 		PageSize:           DefaultPageSize,
 		DockVisible:        true,
 		DockOnClose:        true,
@@ -74,8 +93,19 @@ func DefaultSettings() Settings {
 
 // Validate 校验设置取值是否合法。
 func (s Settings) Validate() error {
+	switch s.QuickKey {
+	case "", "off", "Ctrl+Alt+Space", "Alt+Space", "Ctrl+Shift+Space":
+	default:
+		return fmt.Errorf("不支持的速记快捷键：%q", s.QuickKey)
+	}
+	if s.Motion != "" && s.Motion != "reduced" && s.Motion != "off" {
+		return fmt.Errorf("不支持的动效设置：%q", s.Motion)
+	}
 	if !s.Theme.Valid() {
 		return fmt.Errorf("settings.theme 无效: %q（可选 light / dark）", s.Theme)
+	}
+	if !s.AppIcon.Valid() {
+		return fmt.Errorf("settings.app_icon 无效: %q（可选 04 / 05）", s.AppIcon)
 	}
 	if !containsInt(AllowedPageSizes(), s.PageSize) {
 		return fmt.Errorf("settings.page_size 无效: %d（可选 10 / 20 / 50）", s.PageSize)

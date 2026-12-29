@@ -1,13 +1,14 @@
 package ui
 
 import (
-	"github.com/egoist/mygo"
-	"kogyokufolio/internal/desktop"
 	"strconv"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"kogyokufolio/assets/icons"
+	"kogyokufolio/internal/desktop"
 	"kogyokufolio/internal/model"
 )
 
@@ -27,7 +28,7 @@ func (a *App) settingsPane() {
 		ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(18), s.Padding(0, 0, 6, 0)).Children(func() {
 				// 1. 外观与显示
-				a.settingsGroup("外观与显示", "主题配色与列表分页密度 · 修改即时生效", func() {
+				a.settingsGroup("外观与显示", "修改即时生效", func() {
 					a.settingsRow("界面主题", "在浅色纸面与夜间深色主题之间切换，窗口与主界面即时生效。", func() {
 						a.segmentedControl("theme", []segItem{
 							{Label: "浅色", Selected: a.data.Settings.Theme != model.ThemeDark},
@@ -38,6 +39,14 @@ func (a *App) settingsPane() {
 							} else {
 								a.setTheme(model.ThemeDark)
 							}
+						})
+					})
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.lineSubtle))
+					a.settingsRow("软件图标", "更换窗口和任务栏图标，托盘图标保持不变。", a.appIconControl)
+					a.settingsRow("界面动效", "默认跟随 Windows 的减少动画设置。", func() {
+						pref := a.data.Settings.Motion
+						a.segmentedControl("motion", []segItem{{"跟随系统", pref == ""}, {"简约", pref == "reduced"}, {"关闭", pref == "off"}}, func(i int) {
+							a.updateSettings(func(st *model.Settings) { st.Motion = []string{"", "reduced", "off"}[i] })
 						})
 					})
 					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.lineSubtle))
@@ -81,6 +90,22 @@ func (a *App) settingsPane() {
 					})
 				})
 				a.settingsGroup("系统与数据", "数据仅保存在本机", func() {
+					a.settingsRow("全局速记", "回车保存，Shift + 回车连续录入。", func() {
+						open := ui.NewSignal(false)
+						label := "Ctrl+Alt+Space"
+						var opts []popOption
+						for _, k := range []struct{ key, label string }{{"", "Ctrl+Alt+Space"}, {"Ctrl+Shift+Space", "Ctrl+Shift+Space"}, {"Alt+Space", "Alt+Space"}, {"off", "关闭"}} {
+							on := k.key == a.data.Settings.QuickKey
+							if on {
+								label = k.label
+							}
+							opts = append(opts, popOption{k.label, on, func() { open.Set(false); a.updateSettings(func(st *model.Settings) { st.QuickKey = k.key }) }})
+						}
+						a.showOptionPopover(a.selectPill(label, open), open, 182, opts)
+						if msg := desktop.QuickKeyProblem(); msg != "" {
+							ui.Text(msg).Style(s.FontSize(11), s.TextColor(pal.danger), s.MaxWidth(180))
+						}
+					})
 					a.settingsRow("开机自启动", "登录 Windows 后静默进入托盘。", func() {
 						a.toggleControl("auto-start", a.data.Settings.AutoStart, func(st *model.Settings, v bool) { st.AutoStart = v })
 					})
@@ -94,7 +119,13 @@ func (a *App) settingsPane() {
 					a.settingsRow("本地数据文件", desc, func() {
 						a.softPillButton("打开数据目录", iconFolder, pal.surface, pal.ink, pal.hover, pal.ink, a.openDataDir)
 					})
-					a.settingsRow("备份数据", "包含所有项目、任务、备注与设置。", func() {
+					a.settingsRow("最近删除", "保留 30 天，支持逐条恢复。", func() {
+						a.softPillButton("查看已删除", iconTrash, pal.surface, pal.ink, pal.hover, pal.accent, func() { a.trashOpen.Set(true) })
+					})
+					a.settingsRow("自动备份", "每天首次修改前备份，保留 14 天。导入和批量删除前另存一份。", func() {
+						a.softPillButton("备份与恢复", nil, pal.surface, pal.ink, pal.hover, pal.accent, a.openHistory)
+					})
+					a.settingsRow("备份数据", "包含项目、任务、备注、设置及附件路径。附件文件需另行复制。", func() {
 						a.softPillButton("导出 JSON 备份", nil, pal.accentSoft, pal.accent, pal.hover, pal.accent, a.backup)
 					})
 				})
@@ -132,6 +163,44 @@ func (a *App) settingsRow(label, desc string, control func()) {
 			}
 		})
 		ui.Box().Style(s.NoShrink(true)).Children(func() { ui.Dynamic(func() { _ = a.rev.Get(); control() }) })
+	})
+}
+
+func (a *App) appIconControl() {
+	p := a.pal
+	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		for _, choice := range []struct {
+			id   model.AppIcon
+			name string
+		}{{model.IconFluent, "云笈"}, {model.IconMascot, "小玉"}} {
+			selected := a.data.Settings.AppIcon == choice.id
+			label := "软件图标：" + choice.name
+			edge, bg := p.line, p.paper
+			if selected {
+				label += "（已选）"
+				edge, bg = p.accent, p.accentSoft
+			}
+			button := motionButton().Label(label).Style(
+				s.Width(62), s.Height(56), s.Radius(12), s.Align(s.Center), s.Justify(s.Center),
+				s.BorderWidth(1), s.BorderColor(edge), s.Background(bg),
+				s.Cursor(s.CursorPointer), s.Hover(s.BorderColor(p.accent)),
+			).Children(func() {
+				ui.Image(icons.Bitmap(choice.id)).Style(s.Width(44), s.Height(44))
+				if selected {
+					ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Right(3), s.Bottom(3),
+						s.Width(14), s.Height(14), s.Radius(7), s.Background(p.accent), s.Align(s.Center), s.Justify(s.Center),
+						ui.Animate(&ui.Transition{Animation: motionSelect, Match: pillMatchKey("app-icon")})).Children(func() {
+						ui.Icon(iconCheck).Style(s.Width(10), s.Height(10), s.TextColor(p.paper))
+					})
+				}
+			})
+			button.Tooltip(string(choice.id) + " · " + choice.name)
+			button.OnClick(func() {
+				if a.data.Settings.AppIcon != choice.id {
+					a.updateSettings(func(st *model.Settings) { st.AppIcon = choice.id })
+				}
+			})
+		}
 	})
 }
 

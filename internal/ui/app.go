@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"kogyokufolio/assets/icons"
 	"kogyokufolio/internal/desktop"
 	"kogyokufolio/internal/model"
 	"kogyokufolio/internal/store"
@@ -37,14 +39,24 @@ const navPillMatch navPillKey = "folio-nav-pill"
 // App 聚合窗口、数据与全部界面交互状态。
 // 数据读写统一通过 internal/store 的原子持久化完成，条目筛选与排序复用 internal/model。
 type App struct {
-	imports   *desktop.ImportDialog
-	onSaved   func()
-	selected  map[string]bool
-	anchor    string
-	collapsed [model.TodoGroupCount]bool
-	win       *mygo.Window
-	store     *store.Store
-	data      *model.Data
+	historyOpen, trashOpen, releasesOpen, workOpen, planOpen *ui.Signal[bool]
+	releaseProject, workID                                   string
+	versionProject, versionFilter                            string
+	planIDs                                                  []string
+	undo                                                     *taskUndo
+	undoUntil                                                time.Time
+	undoCancel                                               func()
+	flushWork                                                func()
+	undoOpen                                                 *ui.Signal[bool]
+	finishing                                                map[string]model.Task
+	imports                                                  *desktop.ImportDialog
+	onSaved                                                  func()
+	selected                                                 map[string]bool
+	anchor                                                   string
+	collapsed                                                [model.TodoGroupCount]bool
+	win                                                      *mygo.Window
+	store                                                    *store.Store
+	data                                                     *model.Data
 
 	storePath string // 当前 data.json 路径，用于设置页展示与打开目录
 	readOnly  bool   // 启动读取失败时为 true：仅在内存中临时使用，绝不覆盖损坏的原文件
@@ -81,6 +93,7 @@ type App struct {
 	toastSig    *ui.Signal[toastState]
 	toastOpen   *ui.Signal[bool]
 	detailOpen  *ui.Signal[bool]
+	detailSave  *ui.Signal[string]
 	customOpen  *ui.Signal[bool]
 	customDueAt *ui.Signal[time.Time] // 自定义提醒时间选择器的当前值
 	projPop     *ui.Signal[bool]
@@ -99,11 +112,11 @@ type App struct {
 
 	listScroll ui.Element // 当前列表滚动容器，用于翻页 / 切换筛选后回到顶部
 
-	clockStarted bool
-	noteGen      int
-	noteCancel   func()
-	toastSeq     int
-	dirty        bool // 内存数据是否有尚未落盘的改动
+	cancelClock func()
+	noteGen     int
+	noteCancel  func()
+	toastSeq    int
+	dirty       bool // 内存数据是否有尚未落盘的改动
 }
 
 // New 构造界面应用。loadErr 非空时进入只读临时模式：仍可体验界面，但不会写回本地文件。
@@ -118,6 +131,13 @@ func New(st *store.Store, data *model.Data, loadErr error) *App {
 		data.Settings.Theme = model.ThemeLight
 	}
 	a := &App{
+		historyOpen:  ui.NewSignal(false),
+		trashOpen:    ui.NewSignal(false),
+		releasesOpen: ui.NewSignal(false),
+		workOpen:     ui.NewSignal(false),
+		planOpen:     ui.NewSignal(false),
+		undoOpen:     ui.NewSignal(false),
+		finishing:    make(map[string]model.Task),
 		store:        st,
 		data:         data,
 		loadErr:      loadErr,
@@ -136,6 +156,7 @@ func New(st *store.Store, data *model.Data, loadErr error) *App {
 		toastSig:    ui.NewSignal(toastState{}),
 		toastOpen:   ui.NewSignal(false),
 		detailOpen:  ui.NewSignal(false),
+		detailSave:  ui.NewSignal(""),
 		customOpen:  ui.NewSignal(false),
 		customDueAt: ui.NewSignal(time.Time{}),
 		delOpen:     ui.NewSignal(false),
@@ -163,18 +184,52 @@ func New(st *store.Store, data *model.Data, loadErr error) *App {
 }
 
 // AttachWindow 绑定由 main 创建的主窗口，供顶栏按钮与主题切换使用。
-func (a *App) AttachWindow(w *mygo.Window) { a.win = w; a.imports.Attach(w) }
-func (a *App) OnSaved(fn func())           { a.onSaved = fn }
-func (a *App) Snapshot() *model.Data       { return a.data }
-func (a *App) Report(msg string)           { a.showToast(msg) }
+func (a *App) AttachWindow(w *mygo.Window) {
+	a.win = w
+	a.applyWindowIcon()
+	a.imports.Attach(w)
+	w.OnHide(a.stopClock)
+	w.OnShow(a.startClock)
+	if !w.IsVisible() {
+		a.stopClock()
+	}
+}
+
+func (a *App) applyWindowIcon() {
+	if a.win != nil {
+		if err := a.win.SetIcon(icons.WindowPNG(a.data.Settings.AppIcon)); err != nil {
+			a.Report("窗口图标更新失败：" + err.Error())
+		}
+	}
+}
+
+func (a *App) OnSaved(fn func())     { a.onSaved = fn }
+func (a *App) Snapshot() *model.Data { return a.data }
+func (a *App) Report(msg string)     { a.showToast(msg) }
 
 // 跨窗口和批量修改仅在落盘成功后替换当前快照。
 func (a *App) Commit(next *model.Data) bool {
+	return a.commitData(next, true)
+}
+
+func (a *App) commitData(next *model.Data, record bool) bool {
 	if a.readOnly || a.store == nil {
 		a.showToast("只读临时模式，无法保存改动")
 		return false
 	}
 	prev := a.data.Settings
+	var undo *taskUndo
+	// 版本归档会同时改变登记表和多个任务的归属，禁止仅撤销其中的任务变动。
+	if record && !slices.Equal(a.data.Releases, next.Releases) {
+		record = false
+	}
+	if record {
+		undo = prepareUndo(a.data, next, a.now())
+		if undo != nil && undo.removed > 1 && !a.beforeChange("delete") {
+			return false
+		}
+	}
+	next.PruneTrash(a.now())
 	if prev.AutoStart != next.Settings.AutoStart {
 		if err := desktop.SetAutoStart(next.Settings.AutoStart); err != nil {
 			a.showToast("启动项修改失败：" + err.Error())
@@ -197,7 +252,37 @@ func (a *App) Commit(next *model.Data) bool {
 	}
 	a.dirty = false
 	a.data = next
+	if a.imports.Open() {
+		a.imports.RefreshPreview()
+	}
+	for id, prevTask := range a.finishing {
+		if t, ok := next.TaskByID(id); !record || !ok || t.Status == prevTask.Status {
+			delete(a.finishing, id)
+		}
+	}
+	if undo != nil || !record {
+		a.setUndo(undo)
+	}
+	if prev.Motion != next.Settings.Motion && a.ctx != nil {
+		desktop.ApplyMotion(a.ctx, next.Settings.Motion)
+	}
+	if a.detailOpen.Peek() {
+		if _, ok := next.TaskByID(a.detailID); !ok {
+			a.workOpen.Set(false)
+			a.detailOpen.Set(false)
+		} else {
+			a.detailSave.Set("已保存")
+		}
+	}
+	for id := range a.selected {
+		if _, ok := next.TaskByID(id); !ok {
+			delete(a.selected, id)
+		}
+	}
 	a.pageSize = next.Settings.PageSize
+	if prev.AppIcon != next.Settings.AppIcon {
+		a.applyWindowIcon()
+	}
 	if prev.Theme != next.Settings.Theme {
 		dark := next.Settings.Theme == model.ThemeDark
 		a.applyCurrentTheme(dark)
@@ -236,6 +321,9 @@ func (a *App) now() time.Time {
 
 // invalidate 请求下一帧重建全部由 rev 驱动的动态区域。
 func (a *App) invalidate() {
+	if a.ctx != nil && a.data.Settings.Motion == "off" {
+		a.ctx.DisableAnimations()
+	}
 	a.rev.Update(func(n int) int { return n + 1 })
 }
 
@@ -250,13 +338,22 @@ func (a *App) applyCurrentTheme(dark bool) {
 	}
 }
 
-// 倒计时只更新文本；跨天或任务进入临期范围时才刷新对应列表。
+// 托盘驻留时暂停主界面倒计时；到点提醒有独立调度，不依赖主窗口重绘。
+func (a *App) stopClock() {
+	if a.cancelClock != nil {
+		a.cancelClock()
+		a.cancelClock = nil
+	}
+}
+
 func (a *App) startClock() {
-	if a.clockStarted || a.ctx == nil {
+	if a.cancelClock != nil || a.ctx == nil {
 		return
 	}
-	a.clockStarted = true
-	last := a.now()
+	last := time.UnixMilli(a.clock.Peek())
+	if a.clock.Peek() == 0 {
+		last = a.now()
+	}
 	var tick func()
 	tick = func() {
 		if a.ctx == nil {
@@ -277,9 +374,9 @@ func (a *App) startClock() {
 		if refresh {
 			a.invalidate()
 		}
-		a.ctx.After(time.Second, tick)
+		a.cancelClock = a.ctx.After(time.Second, tick)
 	}
-	a.ctx.After(time.Second, tick)
+	tick()
 }
 
 // View 返回主窗口的根视图，只在窗口创建时执行一次。
@@ -287,6 +384,12 @@ func (a *App) View() {
 	c := ui.Current()
 	a.rootCtx = c
 	a.ctx = c
+	desktop.ApplyMotion(c, a.data.Settings.Motion)
+	ui.Shortcut(ui.Ctrl, ui.KeyZ, func() {
+		if !c.FocusTakesText() && !c.FocusInOverlay() && !c.ShortcutRepeated() {
+			a.UndoLast()
+		}
+	})
 	a.applyCurrentTheme(a.data.Settings.Theme == model.ThemeDark)
 	if a.themeOff == nil {
 		// 框架级主题变化（例如系统外观切换或托盘菜单）时同步重绘。
@@ -306,7 +409,10 @@ func (a *App) View() {
 			}
 		})
 	}
-	a.startClock()
+	if a.win == nil || a.win.IsVisible() {
+		a.startClock()
+	}
+	ui.OnCleanup(a.stopClock)
 
 	// 第一层：整窗壳体（顶栏 + 侧栏直接生长在这一层上，无横线也无竖线分割）。
 	ui.Column().Style(
@@ -353,6 +459,12 @@ func (a *App) View() {
 	a.detailDialog()
 	a.deleteDialog()
 	a.imports.View()
+	a.historyDialog()
+	a.trashDialog()
+	a.releasesDialog()
+	a.workDialog()
+	a.planDialog()
+	a.undoBanner()
 	a.launchOverlay()
 }
 
@@ -373,6 +485,9 @@ func (a *App) paneKey() string {
 		key = "done"
 	}
 	// 主题也纳入 Key：换肤时整张白卡一并重建，静态底色与描边不会残留旧主题。
+	if !a.settingsOpen && a.versionProject != "" {
+		key += "/" + a.versionProject + "/" + a.versionFilter
+	}
 	if a.dark {
 		return "dark:" + key
 	}
@@ -388,7 +503,7 @@ func (a *App) paneContent() {
 	a.listPane()
 }
 
-// topBar 是 46px 一体化顶栏：左侧书卷图标 +「小玉云笈」，右侧主题切换、最小化与关闭。
+// topBar 是 46px 一体化顶栏：左侧软件图标 +「小玉云笈」，右侧主题切换、最小化与关闭。
 func (a *App) topBar() {
 	ui.Dynamic(func() {
 		_ = a.rev.Get()
@@ -398,16 +513,8 @@ func (a *App) topBar() {
 			s.Padding(0, 12, 0, 16), s.Align(s.Center),
 			s.Background(pal.sidebar),
 		).DragWindow().Children(func() {
-			// 品牌位：玫红到樱粉的小书卷徽标 + 唯一中文标题。
-			ui.Row().Style(s.Align(s.Center), s.Gap(9), s.NoShrink(true)).Children(func() {
-				ui.Box().Style(
-					s.Width(26), s.Height(26), s.Radius(radiusSmall),
-					s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-					ui.GradientFill(a.ctaGradient),
-					s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 6, Color: a.pal.ctaShadow}),
-				).Children(func() {
-					ui.Icon(iconBook).Style(s.Width(15), s.Height(15), s.TextColor(s.Hex("#ffffff")))
-				})
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+				ui.Image(icons.Bitmap(a.data.Settings.AppIcon)).Style(s.Width(32), s.Height(32), s.NoShrink(true))
 				ui.Text(AppName).Style(
 					s.FontSize(14.5), s.FontWeight(s.Bold), s.TextColor(pal.ink),
 					s.NoWrap(true), s.LetterSpacing(0.2),
@@ -657,6 +764,8 @@ func (a *App) resetScroll() {
 
 // selectView 切换到指定列表视图（主视图或项目卷宗），自动回到第 1 页。
 func (a *App) selectView(kind model.View, projectID string) {
+	a.versionProject, a.versionFilter = "", ""
+	clear(a.finishing)
 	a.clearSelection()
 	a.closePopovers()
 	a.settingsOpen = false
@@ -688,6 +797,17 @@ func (a *App) viewTitle() (title, sub string) {
 	if a.settingsOpen {
 		return "设置", "外观、贴边抽屉、提醒与本地数据"
 	}
+	if a.versionProject != "" {
+		v := a.versionFilter
+		if v == "" {
+			v = "未排期"
+		}
+		kind := "待办"
+		if a.viewKind == model.ViewDone {
+			kind = "已完成"
+		}
+		return v, a.projectName(a.versionProject) + " · " + kind
+	}
 	switch a.viewKind {
 	case model.ViewUrgent:
 		return "即将到期", "1 小时内到期或已到点的优先需求"
@@ -697,7 +817,7 @@ func (a *App) viewTitle() (title, sub string) {
 		name := a.projectName(a.projectID)
 		return name, "当前项目卷宗下的待办需求"
 	default:
-		return "全部待办", "按提醒时间优先排列 · 点击需求标题弹出详情卡片"
+		return "全部待办", "点击标题查看详情 · 右键安排版本或复制开发任务"
 	}
 }
 
@@ -732,12 +852,15 @@ func (a *App) saveNow() {
 		a.dirty = false
 		return
 	}
+	a.data.PruneTrash(a.now())
 	if err := a.store.Save(a.data); err != nil {
 		a.dirty = true
+		a.detailSave.Set("保存失败")
 		a.showToast("保存失败：" + err.Error())
 		return
 	}
 	a.dirty = false
+	a.detailSave.Set("已保存")
 	if a.onSaved != nil {
 		a.onSaved()
 	}
@@ -745,6 +868,9 @@ func (a *App) saveNow() {
 
 // Flush 立即落盘尚未保存的备注或设置改动，在窗口关闭与应用退出前调用。
 func (a *App) Flush() {
+	if a.workOpen.Peek() && a.flushWork != nil {
+		a.flushWork()
+	}
 	a.noteGen++
 	if a.noteCancel != nil {
 		a.noteCancel()
@@ -760,6 +886,9 @@ func (a *App) Flush() {
 // scheduleNoteSave 在备注停顿 600ms 后自动落盘，连续输入只保留最后一次防抖。
 func (a *App) scheduleNoteSave() {
 	a.dirty = true
+	if !a.readOnly && a.store != nil {
+		a.detailSave.Set("保存中…")
+	}
 	a.noteGen++
 	gen := a.noteGen
 	if a.noteCancel != nil {

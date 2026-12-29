@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ const (
 
 // Project 表示一个项目卷宗。
 type Project struct {
+	Path  string `json:"path,omitempty"`
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Color string `json:"color"`
@@ -50,10 +52,12 @@ func (p Project) Validate() error {
 
 // Data 是 data.json 的完整内存模型。
 type Data struct {
-	SchemaVersion int       `json:"schema_version"`
-	Settings      Settings  `json:"settings"`
-	Projects      []Project `json:"projects"`
-	Tasks         []Task    `json:"tasks"`
+	Trash         []DeletedTask `json:"trash,omitempty"`
+	Releases      []Release     `json:"releases,omitempty"`
+	SchemaVersion int           `json:"schema_version"`
+	Settings      Settings      `json:"settings"`
+	Projects      []Project     `json:"projects"`
+	Tasks         []Task        `json:"tasks"`
 }
 
 // DefaultData 返回首次启动时写入的默认数据。
@@ -109,6 +113,25 @@ func (d *Data) Validate() error {
 		}
 		taskIDs[t.ID] = struct{}{}
 	}
+	for _, entry := range d.Trash {
+		if err := entry.Task.Validate(); err != nil {
+			return fmt.Errorf("最近删除：%w", err)
+		}
+		_, dup := taskIDs[entry.Task.ID]
+		_, known := projectIDs[entry.Task.ProjectID]
+		if dup || !known || entry.DeletedAt <= 0 {
+			return fmt.Errorf("最近删除中的任务 %q 无效或重复", entry.Task.ID)
+		}
+		taskIDs[entry.Task.ID] = struct{}{}
+	}
+	versions := make(map[[2]string]bool)
+	for _, r := range d.Releases {
+		key := [2]string{r.ProjectID, r.Version}
+		if _, ok := projectIDs[r.ProjectID]; !ok || strings.TrimSpace(r.Version) == "" || versions[key] || r.PublishedAt < 0 {
+			return fmt.Errorf("无效或重复的项目版本 %q", r.Version)
+		}
+		versions[key] = true
+	}
 	return nil
 }
 
@@ -118,6 +141,11 @@ func (d *Data) Clone() *Data {
 		return nil
 	}
 	cp := *d
+	cp.Releases = slices.Clone(d.Releases)
+	cp.Trash = slices.Clone(d.Trash)
+	for i := range cp.Trash {
+		cp.Trash[i].Task = d.Trash[i].Task.Clone()
+	}
 	cp.Projects = append([]Project{}, d.Projects...)
 	cp.Tasks = make([]Task, len(d.Tasks))
 	for i := range d.Tasks {
@@ -162,6 +190,17 @@ func (d *Data) TaskByID(id string) (*Task, bool) {
 	return nil, false
 }
 
+// DeleteTask 只移除指定 ID 的任务；调用方在副本上操作，保存成功后再替换快照。
+func (d *Data) DeleteTask(id string) bool {
+	for i := range d.Tasks {
+		if d.Tasks[i].ID == id {
+			d.Tasks = slices.Delete(d.Tasks, i, i+1)
+			return true
+		}
+	}
+	return false
+}
+
 // NextTaskID 基于当前时间生成一个不与现有任务冲突的任务 ID。
 // 若同一毫秒已被占用，则顺延毫秒数，保证在一次导入 / 批量录入中 ID 唯一。
 func (d *Data) NextTaskID(now time.Time) string {
@@ -170,10 +209,13 @@ func (d *Data) NextTaskID(now time.Time) string {
 		base = 1
 	}
 	var used map[string]struct{}
-	if d != nil && len(d.Tasks) > 0 {
+	if d != nil && len(d.Tasks)+len(d.Trash) > 0 {
 		used = make(map[string]struct{}, len(d.Tasks))
 		for i := range d.Tasks {
 			used[d.Tasks[i].ID] = struct{}{}
+		}
+		for _, entry := range d.Trash {
+			used[entry.Task.ID] = struct{}{}
 		}
 	}
 	for ms := base; ; ms++ {

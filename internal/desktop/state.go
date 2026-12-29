@@ -24,6 +24,27 @@ func pageOf(tasks []model.Task, page int) ([]model.Task, int, int) {
 	return tasks[start:min(start+pageSize, len(tasks))], page, pages
 }
 
+// 下一次只需在任务进入一小时临期范围、到点或系统时间校准时更新。
+func reminderSchedule(data *model.Data, now time.Time) (urgent bool, wake time.Duration) {
+	wake = time.Minute
+	for i := range data.Tasks {
+		t := &data.Tasks[i]
+		if t.IsDone() || t.DueAt == nil {
+			continue
+		}
+		until := time.UnixMilli(*t.DueAt).Sub(now)
+		if t.IsUrgent(now) {
+			urgent = true
+			if !t.Reminded && until > 0 {
+				wake = min(wake, until)
+			}
+		} else {
+			wake = min(wake, until-time.Hour)
+		}
+	}
+	return urgent, wake
+}
+
 func nextReminder(data *model.Data, active string, now time.Time, blocked bool) string {
 	if blocked {
 		return ""

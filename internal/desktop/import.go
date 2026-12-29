@@ -16,33 +16,74 @@ import (
 
 const missingProject = "\x00default"
 
+// importCommitter 是可选的主机能力：真实导入应用时由主机先做备份再落盘。
+// Host 接口本身保持不变，未实现时回退到 Host.Commit。
+type importCommitter interface {
+	CommitImport(*model.Data) bool
+}
+
+// dropHandler 是可选的主机能力：主窗口拖入文件时优先交给详情附件等逻辑处理。
+type dropHandler interface {
+	AttachDropped([]string) bool
+}
+
 type ImportDialog struct {
-	host     Host
-	win      *mygo.Window
-	open     *ui.Signal[bool]
-	project  *ui.Signal[string]
-	skip     *ui.Signal[bool]
-	name     string
-	items    []importer.Item
-	sheets   []importer.Sheet
-	sheet    *ui.Signal[int]
-	todoOnly *ui.Signal[bool]
-	busy     bool
+	host        Host
+	win         *mygo.Window
+	open        *ui.Signal[bool]
+	project     *ui.Signal[string]
+	skip        *ui.Signal[bool]
+	name        string
+	items       []importer.Item
+	sheets      []importer.Sheet
+	sheet       *ui.Signal[int]
+	todoOnly    *ui.Signal[bool]
+	mode        *ui.Signal[importer.ImportMode]
+	overrides   map[string]bool
+	overrideRev *ui.Signal[int]
+	previewRev  *ui.Signal[int]
+	busy        bool
 }
 
 func NewImportDialog(host Host) *ImportDialog {
-	return &ImportDialog{host: host, open: ui.NewSignal(false), project: ui.NewSignal(""), skip: ui.NewSignal(true), sheet: ui.NewSignal(0), todoOnly: ui.NewSignal(false)}
+	return &ImportDialog{
+		host: host, open: ui.NewSignal(false), project: ui.NewSignal(""), skip: ui.NewSignal(true),
+		sheet: ui.NewSignal(0), todoOnly: ui.NewSignal(false), mode: ui.NewSignal(importer.ModeKeepLocal),
+		overrides: map[string]bool{}, overrideRev: ui.NewSignal(0), previewRev: ui.NewSignal(0),
+	}
 }
+
+// Open 返回导入对话框当前是否展开。
+func (d *ImportDialog) Open() bool {
+	if d == nil || d.open == nil {
+		return false
+	}
+	return d.open.Peek()
+}
+
+// 预览期间其它窗口也能改任务。撤回先前的覆盖选择，按最新快照重新对比。
+func (d *ImportDialog) RefreshPreview() {
+	d.resetOverrides()
+	d.previewRev.Update(func(n int) int { return n + 1 })
+}
+
 func (d *ImportDialog) Attach(win *mygo.Window) {
 	d.win = win
-	win.OnFileDrop(func(e *mygo.FileDropEvent) {
-		if len(e.Paths) != 1 {
-			d.host.Report("请每次拖入一份文档")
-			return
-		}
-		d.load(e.Paths[0])
-	})
+	win.OnFileDrop(func(e *mygo.FileDropEvent) { d.drop(e.Paths) })
 }
+
+// drop 处理主窗口拖入的文件：宿主若声明接管（例如详情附件），直接停止导入流程。
+func (d *ImportDialog) drop(paths []string) {
+	if handler, ok := d.host.(dropHandler); ok && handler.AttachDropped(paths) {
+		return
+	}
+	if len(paths) != 1 {
+		d.host.Report("请每次拖入一份文档")
+		return
+	}
+	d.load(paths[0])
+}
+
 func (d *ImportDialog) Pick(project string) { d.project.Set(project); d.load("") }
 
 func (d *ImportDialog) load(path string) {
@@ -98,6 +139,8 @@ func (d *ImportDialog) load(path string) {
 			d.sheets = sheets
 			d.sheet.Set(0)
 			d.todoOnly.Set(false)
+			d.mode.Set(importer.ModeKeepLocal)
+			d.resetOverrides()
 			d.open.Set(true)
 		})
 	}()
@@ -120,26 +163,84 @@ func (d *ImportDialog) selection() []importer.Item {
 	return todo
 }
 
-func (d *ImportDialog) confirm() {
+// resolvedSelection 把缺省项目占位符替换为界面当前选中的项目，供与本地任务对比及导入使用。
+func (d *ImportDialog) resolvedSelection() []importer.Item {
 	items := append([]importer.Item(nil), d.selection()...)
+	project := d.project.Get()
+	for i := range items {
+		if items[i].ProjectID == missingProject {
+			items[i].ProjectID = project
+		}
+	}
+	return items
+}
+
+func (d *ImportDialog) planFor(data *model.Data) (*importer.ImportPlan, error) {
+	return importer.PlanImport(data, d.resolvedSelection(), d.skip.Get())
+}
+
+func (d *ImportDialog) resetOverrides() {
+	d.overrides = map[string]bool{}
+	if d.overrideRev != nil {
+		d.overrideRev.Update(func(n int) int { return n + 1 })
+	}
+}
+
+func (d *ImportDialog) toggleOverride(taskID string) {
+	if taskID == "" {
+		return
+	}
+	next := make(map[string]bool, len(d.overrides)+1)
+	for id, on := range d.overrides {
+		next[id] = on
+	}
+	if next[taskID] {
+		delete(next, taskID)
+	} else {
+		next[taskID] = true
+	}
+	d.overrides = next
+	if d.overrideRev != nil {
+		d.overrideRev.Update(func(n int) int { return n + 1 })
+	}
+}
+
+func (d *ImportDialog) confirm() {
+	items := d.resolvedSelection()
 	if len(items) == 0 {
 		return
 	}
-	for i := range items {
-		if items[i].ProjectID == missingProject {
-			items[i].ProjectID = d.project.Peek()
-		}
-	}
-	data, n, err := importer.Apply(d.host.Snapshot(), items, d.skip.Peek(), time.Now())
+	data := d.host.Snapshot()
+	plan, err := importer.PlanImport(data, items, d.skip.Get())
 	if err != nil {
 		d.host.Report(err.Error())
 		return
 	}
-	if n != 0 && !d.host.Commit(data) {
+	next, result, err := importer.ApplyPlan(data, plan, importer.ApplyOptions{
+		Mode: d.mode.Get(), Overrides: d.overrides, Now: time.Now(),
+	})
+	if err != nil {
+		d.host.Report(err.Error())
 		return
 	}
+	if result.Changed() {
+		var committed bool
+		if committer, ok := d.host.(importCommitter); ok {
+			committed = committer.CommitImport(next)
+		} else {
+			committed = d.host.Commit(next)
+		}
+		if !committed {
+			return
+		}
+	}
 	d.open.Set(false)
-	d.host.Report(fmt.Sprintf("已导入 %d 条，跳过 %d 条", n, len(items)-n))
+	skipped := len(items) - result.Added - result.Updated - result.StatusSynced
+	if result.Updated > 0 || result.StatusSynced > 0 {
+		d.host.Report(fmt.Sprintf("已导入 %d 条（新增 %d、更新 %d），跳过 %d 条", result.Added+result.Updated+result.StatusSynced, result.Added, result.Updated+result.StatusSynced, skipped))
+		return
+	}
+	d.host.Report(fmt.Sprintf("已导入 %d 条，跳过 %d 条", result.Added, skipped))
 }
 
 func (d *ImportDialog) View() {
@@ -148,8 +249,10 @@ func (d *ImportDialog) View() {
 		p := floatingColors(data.Settings.Theme == model.ThemeDark, false)
 		page := ui.NewSignal(0)
 		back.Style(s.Background(s.RGBA(18, 17, 23, .22)))
-		panel.Style(s.Width(612), s.Height(418), s.Padding(16, 20), s.Gap(10), s.Background(p.paper), s.BorderWidth(1), s.BorderColor(p.border), s.Radius(18), s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(20, 20, 32, .13)}), ui.Animate(enter), s.Enter(s.Translate(0, 10), s.Scale(.97), s.Opacity(0)), s.Exit(s.Translate(0, 6), s.Scale(.98), s.Opacity(0))).Children(func() {
+		panel.Style(s.Width(640), s.Height(440), s.Padding(16, 20), s.Gap(8), s.Background(p.paper), s.BorderWidth(1), s.BorderColor(p.border), s.Radius(18), s.Shadow(s.BoxShadow{Y: 10, Blur: 30, Color: s.RGBA(20, 20, 32, .13)}), ui.Animate(enter), s.Enter(s.Translate(0, 10), s.Scale(.97), s.Opacity(0)), s.Exit(s.Translate(0, 6), s.Scale(.98), s.Opacity(0))).Children(func() {
 			ui.Dynamic(func() {
+				d.previewRev.Get()
+				data := d.host.Snapshot()
 				items := d.selection()
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(14)).Children(func() {
 					ui.Text(fmt.Sprintf("导入预览 · 共 %d 条", len(items))).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.ink), s.NoShrink(true))
@@ -163,6 +266,7 @@ func (d *ImportDialog) View() {
 						move := func(delta int) {
 							page.Set(0)
 							d.todoOnly.Set(false)
+							d.resetOverrides()
 							d.sheet.Set((idx + delta + len(d.sheets)) % len(d.sheets))
 						}
 						if len(d.sheets) <= 3 {
@@ -201,7 +305,51 @@ func (d *ImportDialog) preview(p colors, data *model.Data, items []importer.Item
 				if proj.ID == selected {
 					fg, bg = p.accent, p.soft
 				}
-				smallButton(proj.Name, fg, bg, func() { d.project.Set(proj.ID) })
+				smallButton(proj.Name, fg, bg, func() {
+					if d.project.Peek() != proj.ID {
+						d.resetOverrides()
+						d.project.Set(proj.ID)
+					}
+				})
+			}
+		})
+	})
+	// 增量对比统计 + 处理策略：只新增 / 同步状态 / 保留本地（默认，逐项覆盖）。
+	ui.Row().Style(s.Width(s.Fill), s.Height(27), s.Align(s.Center), s.Gap(6)).Children(func() {
+		ui.Dynamic(func() {
+			plan, err := d.planFor(data)
+			mode := d.mode.Get()
+			if err != nil {
+				ui.Text(err.Error()).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(p.accent))
+			} else {
+				summary := fmt.Sprintf("新增 %d  ·  变化 %d（状态 %d）  ·  相同 %d", plan.New, plan.Changed, plan.StatusChanged, plan.Same)
+				if plan.Conflict > 0 {
+					summary += fmt.Sprintf("  ·  冲突 %d", plan.Conflict)
+				}
+				if plan.Duplicate > 0 {
+					summary += fmt.Sprintf("  ·  重复 %d", plan.Duplicate)
+				}
+				ui.Text(summary).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12), s.TextColor(p.muted))
+			}
+			for _, opt := range []struct {
+				label string
+				mode  importer.ImportMode
+			}{
+				{"只新增", importer.ModeAddOnly},
+				{"同步状态", importer.ModeSyncStatus},
+				{"保留本地", importer.ModeKeepLocal},
+			} {
+				opt := opt
+				fg, bg := p.muted, p.surface
+				if mode == opt.mode {
+					fg, bg = p.accent, p.soft
+				}
+				smallButton(opt.label, fg, bg, func() {
+					if d.mode.Peek() != opt.mode {
+						d.resetOverrides()
+						d.mode.Set(opt.mode)
+					}
+				})
 			}
 		})
 	})
@@ -223,7 +371,7 @@ func (d *ImportDialog) preview(p colors, data *model.Data, items []importer.Item
 				if (i == 1) == d.todoOnly.Get() {
 					fg, bg = p.accent, p.soft
 				}
-				smallButton(label, fg, bg, func() { page.Set(0); d.todoOnly.Set(i == 1) })
+				smallButton(label, fg, bg, func() { page.Set(0); d.resetOverrides(); d.todoOnly.Set(i == 1) })
 			}
 		}
 	})
@@ -231,41 +379,23 @@ func (d *ImportDialog) preview(p colors, data *model.Data, items []importer.Item
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Radius(11), s.Background(p.surface), s.Padding(6, 10)).Children(func() {
 		ui.Dynamic(func() {
 			start := page.Get() * perPage
-			selected := d.project.Get()
 			if len(d.sheets) > 0 && d.sheets[d.sheet.Get()].Err != nil {
 				ui.Text(d.sheets[d.sheet.Get()].Err.Error()).Style(s.FontSize(12), s.TextColor(p.accent))
 				return
 			}
-			if start >= len(items) {
+			plan, err := d.planFor(data)
+			if err != nil {
+				ui.Text(err.Error()).Style(s.FontSize(12), s.TextColor(p.accent))
 				return
 			}
-			for _, item := range items[start:min(len(items), start+perPage)] {
-				project := item.ProjectID
-				if project == missingProject {
-					project = selected
-				}
-				name := data.ProjectName(project)
-				if name == "" {
-					name = "未知项目：" + project
-				}
-				fg := p.ink
-				label := item.Title
-				if item.Status == model.StatusDone {
-					label = "✓  " + label
-					fg = p.success
-				}
-				due := ""
-				if item.DueAt != nil {
-					due = time.UnixMilli(*item.DueAt).Format("01/02 15:04")
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Gap(8)).Children(func() {
-					if item.SourceStatus != "" {
-						ui.Text(item.SourceStatus).Style(s.Width(66), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(fg), s.FontSize(11))
-					}
-					ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12.5), s.TextColor(fg))
-					ui.Text(due).Style(s.TextColor(p.muted), s.FontSize(11))
-					ui.Text(name+" · "+item.Type.Label()).Style(s.MaxWidth(160), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(p.muted), s.FontSize(11))
-				})
+			d.overrideRev.Get()
+			overrides := d.overrides
+			mode := d.mode.Get()
+			if start >= len(plan.Entries) {
+				return
+			}
+			for _, entry := range plan.Entries[start:min(len(plan.Entries), start+perPage)] {
+				d.entryRow(p, data, entry, mode, overrides)
 			}
 		})
 	})
@@ -275,7 +405,7 @@ func (d *ImportDialog) preview(p colors, data *model.Data, items []importer.Item
 			if d.skip.Get() {
 				prefix = "✓  "
 			}
-			smallButton(prefix+"自动跳过重复标题", p.accent, p.soft, func() { d.skip.Set(!d.skip.Peek()) })
+			smallButton(prefix+"自动跳过重复标题", p.accent, p.soft, func() { d.resetOverrides(); d.skip.Set(!d.skip.Peek()) })
 		})
 		ui.Box().Style(s.Grow(1))
 		if len(items) > perPage {
@@ -287,5 +417,83 @@ func (d *ImportDialog) preview(p colors, data *model.Data, items []importer.Item
 		}
 		smallButton("取消", p.ink, p.surface, func() { d.open.Set(false) })
 		smallButton("确认导入", s.Hex("#ffffff"), s.Hex("#ae2e43"), d.confirm).Disabled(len(items) == 0)
+	})
+}
+
+func (d *ImportDialog) entryRow(p colors, data *model.Data, entry importer.Entry, mode importer.ImportMode, overrides map[string]bool) {
+	item := entry.Item
+	fg := p.ink
+	label := item.Title
+	if item.Status == model.StatusDone {
+		label = "✓  " + label
+		fg = p.success
+	}
+	badge, badgeFg, badgeBg := importEntryBadge(entry.Kind, p)
+	meta := ""
+	if entry.Kind == importer.EntryNew || entry.Kind == importer.EntrySame {
+		project := item.ProjectID
+		name := data.ProjectName(project)
+		if name == "" {
+			name = "未知项目：" + project
+		}
+		meta = name + " · " + item.Type.Label()
+	}
+	detail := ""
+	detailColor := p.muted
+	switch entry.Kind {
+	case importer.EntryChanged:
+		detail = "改：" + strings.Join(entry.Changes.Labels(), "、")
+		detailColor = p.accent
+	case importer.EntryConflict:
+		detail = entry.Conflict
+		detailColor = p.accent
+	case importer.EntryDuplicate:
+		detail = entry.Conflict
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(28), s.Align(s.Center), s.Gap(7)).Children(func() {
+		if item.SourceStatus != "" {
+			ui.Text(item.SourceStatus).Style(s.Width(62), s.NoShrink(true), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(fg), s.FontSize(11))
+		}
+		importBadge(badge, badgeFg, badgeBg)
+		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(12.5), s.TextColor(fg))
+		if detail != "" {
+			ui.Text(detail).Style(s.MaxWidth(170), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(11), s.TextColor(detailColor))
+		}
+		if entry.Kind == importer.EntryChanged && entry.TaskID != "" && mode != importer.ModeAddOnly {
+			active := overrides[entry.TaskID]
+			btnLabel := "覆盖"
+			bfg, bbg := p.accent, p.soft
+			if active {
+				btnLabel = "已覆盖"
+				bfg, bbg = s.Hex("#ffffff"), p.accent
+			}
+			smallButton(btnLabel, bfg, bbg, func() { d.toggleOverride(entry.TaskID) })
+		}
+		if meta != "" {
+			ui.Text(meta).Style(s.MaxWidth(120), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(p.muted), s.FontSize(11))
+		}
+	})
+}
+
+func importEntryBadge(kind importer.EntryKind, p colors) (string, s.Color, s.Color) {
+	switch kind {
+	case importer.EntryNew:
+		return "新增", p.accent, p.soft
+	case importer.EntryChanged:
+		return "变化", p.accent, p.soft
+	case importer.EntrySame:
+		return "相同", p.muted, p.paper
+	case importer.EntryConflict:
+		return "冲突", p.accent, p.soft
+	case importer.EntryDuplicate:
+		return "跳过", p.muted, p.paper
+	default:
+		return "", p.muted, p.paper
+	}
+}
+
+func importBadge(label string, fg, bg s.Color) ui.Element {
+	return ui.Row().Style(s.Padding(1, 6), s.Radius(6), s.Background(bg), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text(label).Style(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(fg), s.SingleLine(true))
 	})
 }

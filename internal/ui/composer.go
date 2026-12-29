@@ -176,19 +176,19 @@ func (a *App) customDueRow() {
 		s.Width(s.Fill), s.Padding(8, 10), s.Radius(radiusSmall),
 		s.Background(pal.surface), s.Gap(6),
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
-			datetime.DateTimePicker("自定义提醒", a.customDueAt, datetime.DateTimePickerOptions{
-				Date: "提醒日期",
-				Time: "提醒时间",
-			})
-			a.primarySmallButton("确定", a.confirmCustomDue)
-			a.softPillButton("取消", nil, pal.paper, pal.muted, pal.hover, pal.ink, func() {
-				a.customOpen.Set(false)
-			})
-		})
+		a.duePicker(a.customDueAt, a.confirmCustomDue, func() { a.customOpen.Set(false) })
 		ui.Text("点击日期打开日历选择，时间分段可用上下键或直接输入；确认后到点由系统提醒并播放提示音").Style(
 			s.FontSize(11), s.TextColor(pal.muted),
 		)
+	})
+}
+
+func (a *App) duePicker(value *ui.Signal[time.Time], confirm, cancel func()) {
+	p := a.pal
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(8), s.Wrap(true)).Children(func() {
+		datetime.DateTimePicker("自定义提醒", value, datetime.DateTimePickerOptions{Date: "提醒日期", Time: "提醒时间"})
+		a.primarySmallButton("确定", confirm)
+		a.softPillButton("取消", nil, p.paper, p.muted, p.hover, p.ink, cancel)
 	})
 }
 
@@ -211,7 +211,11 @@ func (a *App) confirmCustomDue() {
 
 // resolveComposerDue 根据当前速录选项计算录入瞬间的提醒时间；返回 nil 表示不设提醒。
 func (a *App) resolveComposerDue(now time.Time) *time.Time {
-	switch a.dueKey {
+	return resolveDue(a.dueKey, a.customDue, now)
+}
+
+func resolveDue(key string, custom *time.Time, now time.Time) *time.Time {
+	switch key {
 	case "none":
 		return nil
 	case "2h":
@@ -230,10 +234,10 @@ func (a *App) resolveComposerDue(now time.Time) *time.Time {
 		t := time.Date(y, m, d+1, 10, 0, 0, 0, now.Location())
 		return &t
 	case "custom":
-		if a.customDue == nil {
+		if custom == nil {
 			return nil
 		}
-		t := *a.customDue
+		t := *custom
 		return &t
 	default: // "30m"
 		t := now.Add(30 * time.Minute)
@@ -263,17 +267,28 @@ func (a *App) submitDraft() {
 		typ = model.TypeFeat
 	}
 	task := model.NewTask(a.data.NextTaskID(now), title, pid, typ, now)
+	if pid == a.versionProject {
+		if r, ok := a.data.ReleaseFor(pid, a.versionFilter); ok && r.PublishedAt > 0 {
+			a.showToast("此版本已发布，请先切换版本或清除筛选")
+			return
+		}
+		task.Version = a.versionFilter
+	}
 	if due := a.resolveComposerDue(now); due != nil {
 		task.SetDue(*due)
 	}
-	a.data.Tasks = append(a.data.Tasks, task)
-	a.draftSig.Set("")
-	a.page = 1
 	if a.readOnly {
+		a.data.Tasks = append(a.data.Tasks, task)
 		a.showToast("只读临时模式：本条仅保存在本次会话中")
 	} else {
-		a.saveNow()
+		d := a.data.Clone()
+		d.Tasks = append(d.Tasks, task)
+		if !a.Commit(d) {
+			return
+		}
 	}
+	a.draftSig.Set("")
+	a.page = 1
 	a.resetScroll()
 	a.invalidate()
 }

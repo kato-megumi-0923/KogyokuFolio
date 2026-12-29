@@ -8,6 +8,27 @@ import (
 	"kogyokufolio/internal/model"
 )
 
+func TestClockStopsInTrayAndResumesImmediately(t *testing.T) {
+	a, _ := newTestApp(t)
+	tt := ui.NewTesterWith(a.View, 880, 610, ui.TesterOptions{Now: testBase()})
+	defer tt.Close()
+	tt.Advance(2 * time.Second)
+	a.stopClock()
+	paused := a.clock.Peek()
+	tt.Advance(4 * time.Second)
+	if a.clock.Peek() != paused {
+		t.Fatal("托盘驻留时不应刷新主窗口倒计时")
+	}
+	a.startClock()
+	if a.clock.Peek() != tt.Now().UnixMilli() {
+		t.Fatal("恢复窗口时应立即更新倒计时")
+	}
+	tt.Advance(2 * time.Second)
+	if a.clock.Peek() <= paused+4000 {
+		t.Fatal("恢复后倒计时没有继续刷新")
+	}
+}
+
 func TestThemeRepaintsPane(t *testing.T) {
 	a, _ := newTestApp(t)
 	tt := ui.NewTesterWith(a.View, 880, 610, ui.TesterOptions{Now: testBase()})
@@ -75,7 +96,7 @@ func TestGroupSelectionBatch(t *testing.T) {
 	if len(a.data.Tasks) != 3 {
 		t.Fatal("未经确认删除")
 	}
-	click("确认永久删除 2 条", 0)
+	click("确认删除 2 条", 0)
 	saved, err = st.Load()
 	if err != nil || len(saved.Tasks) != 1 || saved.Tasks[0].Title != "第二条" {
 		t.Fatal(saved, err)
@@ -218,7 +239,7 @@ func TestDeleteDialogCancelAndConfirm(t *testing.T) {
 	}
 	// 点击删除先弹出确认框，此时不得改动数据。
 	click("删除", 0)
-	if len(a.data.Tasks) != 2 || !tt.HasText("永久删除这 2 条需求？") {
+	if len(a.data.Tasks) != 2 || !tt.HasText("删除这 2 条需求？") {
 		t.Fatalf("删除确认弹窗未出现或过早删除: %v", tt.Texts())
 	}
 	// 选择「保留」：弹窗回落退场，数据与多选状态保持。
@@ -226,19 +247,19 @@ func TestDeleteDialogCancelAndConfirm(t *testing.T) {
 	if len(a.data.Tasks) != 2 || len(a.selected) != 2 {
 		t.Fatalf("取消删除不应改动数据或选择: tasks=%d selected=%d", len(a.data.Tasks), len(a.selected))
 	}
-	if tt.HasText("永久删除这 2 条需求？") {
+	if tt.HasText("删除这 2 条需求？") {
 		t.Fatalf("确认弹窗关闭后仍残留: %v", tt.Texts())
 	}
 	// 再次打开并确认删除：数据立即原子落盘，随后弹窗退场。
 	click("删除", 0)
-	click("确认永久删除 2 条", 0)
+	click("确认删除 2 条", 0)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	saved, err := st.Load()
 	if err != nil || len(saved.Tasks) != 0 {
 		t.Fatalf("确认删除后应清空任务并落盘: err=%v tasks=%d", err, len(saved.Tasks))
 	}
-	if tt.HasText("永久删除这 2 条需求？") {
+	if tt.HasText("删除这 2 条需求？") {
 		t.Fatalf("确认删除后弹窗应已退场: %v", tt.Texts())
 	}
 }

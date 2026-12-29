@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) groupHeader(index, count int) {
-	label := []string{"置顶", "已逾期 & 今天到期", "近期排期", "需求池（未设时间）"}[index]
+	label := []string{"置顶", "进行中", "待验证", "已逾期 & 今天到期", "近期排期", "需求池（未设时间）"}[index]
 	rotation := float32(0)
 	if a.collapsed[index] {
 		rotation = -90
@@ -96,7 +96,6 @@ func (a *App) batch(edit func(*model.Task)) {
 	if a.Commit(d) {
 		a.clearSelection()
 		a.invalidate()
-		a.Report(fmt.Sprintf("已处理 %d 条需求", len(ids)))
 	}
 }
 
@@ -105,6 +104,17 @@ func (a *App) batchBar() {
 	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Height(41), s.Padding(0, 9), s.Radius(12), s.Background(p.accentSoft), s.Align(s.Center), s.Gap(5), ui.Animate(motionToast), s.Enter(s.Opacity(0), s.Translate(0, 6)), s.Exit(s.Opacity(0), s.Translate(0, 6))).Children(func() {
 		ui.Text(fmt.Sprintf("已选 %d 条", len(a.selected))).Style(s.FontSize(12), s.TextColor(p.accent), s.FontWeight(s.Semibold))
 		ui.Box().Style(s.Grow(1))
+		more := ui.NewSignal(false)
+		moreOpts := []popOption{
+			{Label: "安排版本", Action: func() { more.Set(false); a.openPlan(a.selectedIDs()) }},
+			{Label: "复制为开发任务", Action: func() { more.Set(false); a.copyDevelopment(a.selectedIDs()) }},
+		}
+		if a.viewKind != model.ViewDone {
+			for _, stage := range developmentStages {
+				moreOpts = append(moreOpts, popOption{Label: "设为" + stage.Label(), Action: func() { more.Set(false); a.batch(func(t *model.Task) { t.Stage = stage }) }})
+			}
+		}
+		a.showOptionPopover(a.selectPill("更多", more), more, 156, moreOpts)
 		project := ui.NewSignal(false)
 		opts := []popOption{}
 		for _, proj := range a.data.Projects {

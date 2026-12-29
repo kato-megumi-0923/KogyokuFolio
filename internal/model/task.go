@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,11 +54,40 @@ func (s TaskStatus) Valid() bool {
 	return s == StatusTodo || s == StatusDone
 }
 
-// Task 表示一条需求 / 待办。
-//
-// DueAt 与 CompletedAt 使用毫秒时间戳指针：未设置时序列化为 JSON null，
-// 与 DESIGN.md 中 data.json 的 schema 保持一致。
+// Subtask 是需求下的一个验收项。
+type Subtask struct {
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
+
+type Stage string
+
+const (
+	StageTodo   Stage = ""
+	StageDoing  Stage = "doing"
+	StageVerify Stage = "verify"
+)
+
+func (s Stage) Label() string {
+	switch s {
+	case StageDoing:
+		return "进行中"
+	case StageVerify:
+		return "待验证"
+	default:
+		return "待办"
+	}
+}
+
+// Task 使用毫秒时间戳，未设置的 DueAt 与 CompletedAt 序列化为 null。
 type Task struct {
+	Stage        Stage      `json:"stage,omitempty"`
+	Version      string     `json:"version,omitempty"`
+	ReleaseNote  string     `json:"release_note,omitempty"`
+	SourceID     string     `json:"source_id,omitempty"`
+	Subtasks     []Subtask  `json:"subtasks,omitempty"`
+	Links        []string   `json:"links,omitempty"`
+	PinOrder     int        `json:"pin_order,omitempty"`
 	ID           string     `json:"id"`
 	Title        string     `json:"title"`
 	ProjectID    string     `json:"project_id"`
@@ -99,6 +129,8 @@ func NewTask(id, title, projectID string, typ TaskType, now time.Time) Task {
 // Clone 返回任务的深拷贝（时间戳指针不与原任务共享）。
 func (t Task) Clone() Task {
 	cp := t
+	cp.Subtasks = slices.Clone(t.Subtasks)
+	cp.Links = slices.Clone(t.Links)
 	cp.DueAt = cloneMillis(t.DueAt)
 	cp.CompletedAt = cloneMillis(t.CompletedAt)
 	return cp
@@ -145,6 +177,8 @@ func (t *Task) MarkDone(at time.Time) {
 	v := at.UnixMilli()
 	t.Status = StatusDone
 	t.Pinned = false
+	t.PinOrder = 0
+	t.Stage = StageTodo
 	t.CompletedAt = &v
 }
 
@@ -156,6 +190,14 @@ func (t *Task) Reopen() {
 
 // Validate 校验任务自身的字段约束（不检查项目引用与 ID 唯一性，那由 Data.Validate 负责）。
 func (t Task) Validate() error {
+	if t.Stage != StageTodo && t.Stage != StageDoing && t.Stage != StageVerify {
+		return fmt.Errorf("任务 %q 的阶段无效", t.ID)
+	}
+	for _, sub := range t.Subtasks {
+		if strings.TrimSpace(sub.Title) == "" {
+			return fmt.Errorf("子任务不能为空")
+		}
+	}
 	if strings.TrimSpace(t.ID) == "" {
 		return fmt.Errorf("任务 ID 不能为空")
 	}
